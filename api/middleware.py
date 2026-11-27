@@ -9,6 +9,8 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
+_MAX_API_BODY_BYTES = 16_384
+
 _CSP_POLICY = (
     "default-src 'self'; "
     "script-src 'self'; "
@@ -83,8 +85,20 @@ class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        """Enforce rate limit on API routes and attach security headers to all responses."""
-        if request.url.path.startswith("/api/"):
+        """Enforce body cap, rate limit on API routes, and security headers."""
+        is_api = request.url.path.startswith("/api/")
+        if is_api:
+            content_length = request.headers.get("content-length")
+            too_large = (
+                content_length is not None
+                and content_length.isdigit()
+                and int(content_length) > _MAX_API_BODY_BYTES
+            )
+            if too_large:
+                return self._apply_headers(
+                    JSONResponse(status_code=413, content={"detail": "Request payload too large."}),
+                    is_api=True,
+                )
             allowed, retry_after = self._limiter.is_allowed(_client_ip(request))
             if not allowed:
                 response: Response = JSONResponse(
@@ -95,7 +109,7 @@ class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
                 return self._apply_headers(response, is_api=True)
 
         response = await call_next(request)
-        return self._apply_headers(response, is_api=request.url.path.startswith("/api/"))
+        return self._apply_headers(response, is_api=is_api)
 
     @staticmethod
     def _apply_headers(response: Response, is_api: bool) -> Response:

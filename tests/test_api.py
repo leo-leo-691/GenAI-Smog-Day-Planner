@@ -154,3 +154,35 @@ def test_frontend_has_no_inline_scripts_or_styles() -> None:
     assert 'src="/static/app.js"' in html
     assert 'aria-live="polite"' in html
     assert 'class="skip-link"' in html
+
+
+def test_oversized_payload_and_upstream_error_handling() -> None:
+    """Oversized requests return 413 and upstream/internal errors hide stack traces."""
+    settings = Settings(gemini_api_key=None)
+    app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
+    client = TestClient(app)
+
+    oversized = client.post(
+        "/api/v1/plan",
+        content=b'{"city":"Delhi","routine_note":"' + (b"a" * 17000) + b'"}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert oversized.status_code == 413
+    assert "detail" in oversized.json()
+
+    def failing_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"error": "upstream crash"})
+
+    failing_http = httpx.AsyncClient(transport=httpx.MockTransport(failing_handler))
+    failing_app = create_app(
+        settings=Settings(gemini_api_key=None, http_max_retries=0),
+        aqi_client=OpenMeteoClient(
+            Settings(gemini_api_key=None, http_max_retries=0),
+            http_client=failing_http,
+        ),
+    )
+    failing_client = TestClient(failing_app)
+    resp = failing_client.post("/api/v1/plan", json={"latitude": 28.65, "longitude": 77.23})
+    assert resp.status_code == 503
+    assert "Traceback" not in resp.text
+
