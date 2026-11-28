@@ -1,8 +1,10 @@
 """API integration, security header, rate-limit, and accessibility static tests."""
 
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from core.config import Settings
@@ -185,4 +187,100 @@ def test_oversized_payload_and_upstream_error_handling() -> None:
     resp = failing_client.post("/api/v1/plan", json={"latitude": 28.65, "longitude": 77.23})
     assert resp.status_code == 503
     assert "Traceback" not in resp.text
+
+
+def test_rate_limiter_ignores_spoofed_x_forwarded_for_by_default() -> None:
+    """Default TRUSTED_PROXY_COUNT=0 ignores spoofed X-Forwarded-For headers."""
+    settings = Settings(
+        gemini_api_key=None,
+        rate_limit_requests=2,
+        rate_limit_window_seconds=60,
+        trusted_proxy_count=0,
+    )
+    app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
+    client = TestClient(app)
+    payload = {"latitude": 28.65, "longitude": 77.23}
+
+    r1 = client.post("/api/v1/plan", json=payload, headers={"X-Forwarded-For": "1.1.1.1"})
+    r2 = client.post("/api/v1/plan", json=payload, headers={"X-Forwarded-For": "2.2.2.2"})
+    r3 = client.post("/api/v1/plan", json=payload, headers={"X-Forwarded-For": "3.3.3.3"})
+
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert r3.status_code == 429
+
+
+def test_rate_limiter_uses_trusted_proxy_hops_from_right() -> None:
+    """With TRUSTED_PROXY_COUNT>0, rate limiter selects the right-side proxy-appended IP."""
+    settings = Settings(
+        gemini_api_key=None,
+        rate_limit_requests=1,
+        rate_limit_window_seconds=60,
+        trusted_proxy_count=2,
+    )
+    app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
+    client = TestClient(app)
+    payload = {"latitude": 28.65, "longitude": 77.23}
+
+    # Spoofed left hop changes, but 2nd hop from right (real client 198.51.100.20) stays same.
+    first = client.post(
+        "/api/v1/plan",
+        json=payload,
+        headers={"X-Forwarded-For": "1.1.1.1, 198.51.100.20, 10.0.0.1"},
+    )
+    spoof_retry = client.post(
+        "/api/v1/plan",
+        json=payload,
+        headers={"X-Forwarded-For": "8.8.8.8, 198.51.100.20, 10.0.0.2"},
+    )
+    other_client = client.post(
+        "/api/v1/plan",
+        json=payload,
+        headers={"X-Forwarded-For": "8.8.8.8, 198.51.100.21, 10.0.0.2"},
+    )
+    too_few_hops = client.post(
+        "/api/v1/plan",
+        json=payload,
+        headers={"X-Forwarded-For": "198.51.100.99"},
+    )
+
+    assert first.status_code == 200
+    assert spoof_retry.status_code == 429
+    assert other_client.status_code == 200
+    assert too_few_hops.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_chunked_request_body_cap_enforces_413_and_allows_valid_stream() -> None:
+    """Chunked requests without Content-Length are capped at 16 KB on actual bytes read."""
+    settings = Settings(gemini_api_key=None)
+    app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
+
+    async def valid_stream() -> AsyncIterator[bytes]:
+        yield b'{"latitude":28.65,'
+        yield b'"longitude":77.23}'
+
+    async def oversized_stream() -> AsyncIterator[bytes]:
+        yield b'{"city":"Delhi","routine_note":"'
+        for _ in range(18):
+            yield b"a" * 1024
+        yield b'"}'
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        ok_resp = await client.post(
+            "/api/v1/plan",
+            content=valid_stream(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert ok_resp.status_code == 200
+
+        big_resp = await client.post(
+            "/api/v1/plan",
+            content=oversized_stream(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert big_resp.status_code == 413
+        assert big_resp.headers["X-Content-Type-Options"] == "nosniff"
+        assert "detail" in big_resp.json()
 

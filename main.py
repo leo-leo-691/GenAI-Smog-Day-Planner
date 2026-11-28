@@ -8,7 +8,11 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from api.middleware import SecurityAndRateLimitMiddleware, SlidingWindowRateLimiter
+from api.middleware import (
+    MaxBodySizeMiddleware,
+    SecurityAndRateLimitMiddleware,
+    SlidingWindowRateLimiter,
+)
 from api.routes import router as api_router
 from core.config import Settings, get_settings
 from core.logging import configure_logging, get_logger
@@ -42,7 +46,12 @@ def create_app(
         max_requests=resolved_settings.rate_limit_requests,
         window_seconds=resolved_settings.rate_limit_window_seconds,
     )
-    application.add_middleware(SecurityAndRateLimitMiddleware, limiter=limiter)
+    application.add_middleware(MaxBodySizeMiddleware)
+    application.add_middleware(
+        SecurityAndRateLimitMiddleware,
+        limiter=limiter,
+        trusted_proxy_count=resolved_settings.trusted_proxy_count,
+    )
     application.add_middleware(GZipMiddleware, minimum_size=500)
     application.add_middleware(
         CORSMiddleware,

@@ -1,4 +1,4 @@
-"""Security headers and bounded in-memory rate-limiting middleware."""
+"""Security headers, streaming request body cap, and bounded rate-limiting middleware."""
 
 import time
 from collections import OrderedDict, deque
@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 _MAX_API_BODY_BYTES = 16_384
 
@@ -23,6 +23,10 @@ _CSP_POLICY = (
     "frame-ancestors 'none'; "
     "form-action 'self'"
 )
+
+
+class _BodyTooLargeError(Exception):
+    """Internal signal raised when streamed request bytes exceed the cap."""
 
 
 class SlidingWindowRateLimiter:
@@ -60,46 +64,103 @@ class SlidingWindowRateLimiter:
         return True, 0
 
 
-def _client_ip(request: Request) -> str:
-    """Extract client IP safely without trusting arbitrary multi-hop spoofing."""
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        first_hop = forwarded.split(",")[0].strip()
-        if first_hop:
-            return first_hop[:64]
+def _client_ip(request: Request, trusted_proxy_count: int = 0) -> str:
+    """Extract client IP using connection peer by default or trusted right-side proxy hops."""
+    if trusted_proxy_count > 0:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
+            if len(hops) >= trusted_proxy_count:
+                selected = hops[-trusted_proxy_count]
+                if selected:
+                    return selected[:64]
     if request.client and request.client.host:
         return request.client.host[:64]
     return "unknown"
 
 
+class MaxBodySizeMiddleware:
+    """Pure ASGI middleware enforcing a hard byte cap on /api/ request bodies."""
+
+    def __init__(self, app: ASGIApp, max_bytes: int = _MAX_API_BODY_BYTES) -> None:
+        """Initialize body-size middleware with maximum permitted byte count."""
+        self.app = app
+        self._max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Reject oversized Content-Length or chunked /api/ payloads with HTTP 413."""
+        if scope["type"] != "http" or not str(scope.get("path", "")).startswith("/api/"):
+            await self.app(scope, receive, send)
+            return
+
+        for raw_name, raw_val in scope.get("headers", []):
+            if raw_name.lower() == b"content-length":
+                val_str = raw_val.decode("latin-1").strip()
+                if val_str.isdigit() and int(val_str) > self._max_bytes:
+                    response = JSONResponse(
+                        status_code=413,
+                        content={"detail": "Request payload too large."},
+                    )
+                    await response(scope, receive, send)
+                    return
+
+        buffered: list[Message] = []
+        total_bytes = 0
+        try:
+            while True:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    buffered.append(message)
+                    break
+                body = message.get("body", b"")
+                total_bytes += len(body)
+                if total_bytes > self._max_bytes:
+                    raise _BodyTooLargeError
+                buffered.append(message)
+                if message["type"] == "http.request" and not message.get("more_body", False):
+                    break
+        except _BodyTooLargeError:
+            response = JSONResponse(
+                status_code=413,
+                content={"detail": "Request payload too large."},
+            )
+            await response(scope, receive, send)
+            return
+
+        queue = deque(buffered)
+
+        async def replay_receive() -> Message:
+            if queue:
+                return queue.popleft()
+            return await receive()
+
+        await self.app(scope, replay_receive, send)
+
+
 class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
     """Apply strict security headers globally and rate limiting on /api/ routes."""
 
-    def __init__(self, app: ASGIApp, limiter: SlidingWindowRateLimiter) -> None:
-        """Attach middleware with configured rate limiter."""
+    def __init__(
+        self,
+        app: ASGIApp,
+        limiter: SlidingWindowRateLimiter,
+        trusted_proxy_count: int = 0,
+    ) -> None:
+        """Attach middleware with configured rate limiter and trusted proxy hop count."""
         super().__init__(app)
         self._limiter = limiter
+        self._trusted_proxy_count = trusted_proxy_count
 
     async def dispatch(
         self,
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        """Enforce body cap, rate limit on API routes, and security headers."""
+        """Enforce rate limit on API routes and attach security headers."""
         is_api = request.url.path.startswith("/api/")
         if is_api:
-            content_length = request.headers.get("content-length")
-            too_large = (
-                content_length is not None
-                and content_length.isdigit()
-                and int(content_length) > _MAX_API_BODY_BYTES
-            )
-            if too_large:
-                return self._apply_headers(
-                    JSONResponse(status_code=413, content={"detail": "Request payload too large."}),
-                    is_api=True,
-                )
-            allowed, retry_after = self._limiter.is_allowed(_client_ip(request))
+            client_ip = _client_ip(request, self._trusted_proxy_count)
+            allowed, retry_after = self._limiter.is_allowed(client_ip)
             if not allowed:
                 response: Response = JSONResponse(
                     status_code=429,

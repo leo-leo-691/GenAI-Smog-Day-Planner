@@ -40,6 +40,7 @@ class Settings(BaseSettings):
 
     rate_limit_requests: int = Field(default=30, ge=1, le=1000)
     rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    trusted_proxy_count: int = Field(default=0, ge=0, le=10)
 
     def parsed_allowed_origins(self) -> list[str]:
         """Return validated list of allowed CORS origins."""
