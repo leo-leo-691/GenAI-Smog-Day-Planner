@@ -172,10 +172,12 @@ function setStatus(message, tone = "info") {
   if (!message) {
     banner.hidden = true;
     banner.textContent = "";
+    banner.setAttribute("role", "status");
     banner.removeAttribute("data-tone");
     return;
   }
   banner.hidden = false;
+  banner.setAttribute("role", tone === "error" ? "alert" : "status");
   banner.setAttribute("data-tone", tone);
   banner.textContent = message;
 }
@@ -306,12 +308,15 @@ async function handleSubmit(event) {
   event.preventDefault();
   setStatus("");
 
-  const city = document.getElementById("city-input").value.trim();
+  const cityInput = document.getElementById("city-input");
+  const city = cityInput.value.trim();
   if (!city && !activeCoords) {
+    cityInput.setAttribute("aria-invalid", "true");
     setStatus(t("missingLocationErr"), "error");
-    document.getElementById("city-input").focus();
+    cityInput.focus();
     return;
   }
+  cityInput.removeAttribute("aria-invalid");
 
   const household = Array.from(
     document.querySelectorAll('input[name="household"]:checked')
@@ -390,10 +395,37 @@ function clearGeo() {
   document.getElementById("clear-geo-btn").hidden = true;
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  document.getElementById("lang-en").addEventListener("click", () => applyLanguage("en"));
-  document.getElementById("lang-hi").addEventListener("click", () => applyLanguage("hi"));
-  document.getElementById("geo-btn").addEventListener("click", handleGeoRequest);
-  document.getElementById("clear-geo-btn").addEventListener("click", clearGeo);
-  document.getElementById("planner-form").addEventListener("submit", handleSubmit);
-});
+function resetState() {
+  currentLang = "en";
+  activeCoords = null;
+  lastPlanData = null;
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("lang-en").addEventListener("click", () => applyLanguage("en"));
+    document.getElementById("lang-hi").addEventListener("click", () => applyLanguage("hi"));
+    document.getElementById("geo-btn").addEventListener("click", handleGeoRequest);
+    document.getElementById("clear-geo-btn").addEventListener("click", clearGeo);
+    document.getElementById("city-input").addEventListener("input", (event) => {
+      event.currentTarget.removeAttribute("aria-invalid");
+    });
+    document.getElementById("planner-form").addEventListener("submit", handleSubmit);
+  });
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    I18N,
+    ICON_TEXT,
+    applyLanguage,
+    setStatus,
+    renderAdviceCards,
+    renderHourlyChart,
+    renderPlan,
+    handleSubmit,
+    handleGeoRequest,
+    clearGeo,
+    resetState,
+  };
+}

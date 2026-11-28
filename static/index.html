@@ -33,7 +33,7 @@
     </div>
   </header>
 
-  <main id="main-content" class="container main-layout">
+  <main id="main-content" class="container main-layout" tabindex="-1">
     <section class="card form-card" aria-labelledby="planner-heading">
       <h2 id="planner-heading" data-i18n="formHeading">Your Location &amp; Household Profile</h2>
       <p class="helper-text" data-i18n="formIntro">
@@ -201,7 +201,7 @@
         <p class="helper-text" data-i18n="forecastHint">
           Lowest-AQI daytime window is marked Best; peak pollution hours are marked Peak.
         </p>
-        <ol id="hourly-chart" class="hourly-chart"></ol>
+        <ol id="hourly-chart" class="hourly-chart" aria-labelledby="forecast-heading"></ol>
       </section>
 
       <div class="advice-columns">
