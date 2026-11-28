@@ -36,5 +36,18 @@ jobs:
       - name: Run pip-audit vulnerability scan
         run: pip-audit -r requirements.txt
 
-      - name: Run Pytest with coverage gate (>=85%)
-        run: pytest --cov=api --cov=core --cov=services --cov=main --cov-report=term-missing --cov-fail-under=85
+      - name: Run Pytest with coverage gate (>=95%)
+        run: pytest --cov=api --cov=core --cov=services --cov=main --cov-report=term-missing --cov-fail-under=95
+
+      - name: Set up Node.js 22 for frontend and a11y checks
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run frontend unit tests
+        run: node --test tests/frontend/app.test.mjs
+
+      - name: Run automated WCAG 2.2 AA check (axe-core + jsdom)
+        run: |
+          npm install --no-save axe-core jsdom
+          node tests/frontend/a11y_check.mjs

@@ -1,7 +1,19 @@
 # Smog-Day Planner — Urban Air Quality Assistant
 
+Live demo: <Cloud Run URL>
+
 > **Hack2skill PromptWars Challenge 6: Urban Air Quality Assistant**
 > Helping families and communities navigate severe winter smog with live AQI forecasts, deterministic health rules, documented impact estimates, and grounded bilingual GenAI advice.
+
+---
+
+## Problem statement alignment
+
+Smog-Day Planner directly addresses **Challenge 6 ("Urban Air Quality Assistant")** for urban families facing severe winter smog:
+- **Location & lifestyle personalisation**: Accepts city search or browser geolocation alongside household sensitivity flags (`kids`, `elderly`, `asthma`), commute mode, cooking fuel, home envelope, HEPA purifier ownership, and optional daily routine notes (`en` or `hi`).
+- **Low-emission daily routines**: Identifies the cleanest and peak-smog 2-hour daytime windows from live 24-hour Open-Meteo forecasts (`services/risk_engine.py`) and pairs them with tailored outdoor/mask/exercise/school guidance.
+- **Indoor air quality hacks**: Delivers actionable purifier, sealing, wet-cleaning, and window-ventilation timing tips adapted to home draftiness and equipment.
+- **Sustainable alternatives with clear impact explanations**: Recommends transport and clean-cooking swaps, attaching a visible **"Why it matters"** explanation and impact badge derived strictly from documented scientific constants (`services/impact_calc.py`).
 
 ---
 
@@ -81,8 +93,8 @@ All health and emissions figures come from named constants in `services/risk_eng
 - **Input Validation & Sanitization**: Strict Pydantic schemas with enum allow-lists, length limits (`MAX_CITY_LENGTH = 80`, `MAX_NOTE_LENGTH = 140`), coordinate range checks, and regex allow-lists (`core/security.py`).
 - **Prompt-Injection Defense**: User text is never concatenated into `_SYSTEM_INSTRUCTION`. City and routine notes are scanned for injection heuristics, stripped of control chars/angle brackets, and wrapped in `<USER_PROFILE_DATA>...</USER_PROFILE_DATA>` inside the user turn. Model output is validated against `AdvicePlanLLM` and sanitized via `sanitize_llm_text()`.
 - **API & Network Protections**:
-  - Bounded per-IP sliding-window rate limiter (`30` requests / `60s` default, HTTP `429` + `Retry-After`).
-  - Request body size cap (`16 KB`, HTTP `413`).
+  - Bounded per-IP sliding-window rate limiter (`30` requests / `60s` default, HTTP `429` + `Retry-After`). Uses connection peer IP by default (`TRUSTED_PROXY_COUNT=0`) and only parses `X-Forwarded-For` from the right when `TRUSTED_PROXY_COUNT > 0` (preventing header spoofing).
+  - Pure ASGI `MaxBodySizeMiddleware` enforcing a hard `16 KB` cap on actual streamed bytes read (covering both `Content-Length` and chunked `Transfer-Encoding` requests, returning HTTP `413`).
   - Strict CORS (`allow_methods=["GET", "POST"]`, explicit `ALLOWED_ORIGINS`, `allow_credentials=False`).
   - Defense-in-depth headers on all responses: `Content-Security-Policy` (`default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`.
   - No stack traces or secrets returned to clients or logged (`redact_secrets` masks API keys).
@@ -95,10 +107,11 @@ All health and emissions figures come from named constants in `services/risk_eng
 - Semantic landmarks (`<header>`, `<nav>`, `<main>`, `<section>`, `<footer>`) and a visible-on-focus **Skip to main content** link.
 - Explicit `<label>` associations and `<fieldset>/<legend>` grouping for household checkboxes.
 - Full keyboard navigation with high-contrast `:focus-visible` outlines (`3px solid #0b4f6c`) and `>= 44px` (`2.75rem`) interactive control targets.
-- `aria-live="polite"` status and results regions with `aria-busy` state during fetches.
-- **Never color alone**: Every risk banner pairs distinct border styling and dark high-contrast text (`>= 4.5:1`) with an explicit text category label and icon badge (`OK`, `MOD`, `SENS`, `HIGH`, `VERY HIGH`, `HAZARD`).
-- Respects `@media (prefers-reduced-motion: reduce)`, uses responsive CSS Grid with `rem` units, and supports `200%` browser zoom without horizontal overflow.
+- `aria-live="polite"` status and results regions with `aria-busy` state during fetches, plus `aria-invalid="true"` and `role="alert"` on validation/API errors.
+- **Never color alone**: Every risk banner pairs distinct border styling and dark high-contrast text (`>= 4.5:1`) and input borders (`>= 4.7:1`) with an explicit text category label and icon badge (`OK`, `MOD`, `SENS`, `HIGH`, `VERY HIGH`, `HAZARD`).
+- Respects `@media (prefers-reduced-motion: reduce)`, uses responsive CSS Grid with `min(..., 100%)` tracks, and supports `200%` browser zoom without horizontal overflow.
 - Full English / Hindi (`en` / `hi`) UI and advice toggle updating `<html lang>`.
+- Automated WCAG 2.2 AA verification via `axe-core` + `jsdom` in CI (`tests/frontend/a11y_check.mjs`).
 
 ---
 
@@ -118,15 +131,17 @@ All checks run automatically in `.github/workflows/ci.yml` on every push and pul
 Observed local verification results:
 - **Lint (`ruff check .`)**: Passed (`All checks passed!`).
 - **Strict Type Check (`mypy api core services main.py tests`)**: Passed (`Success: no issues found in 22 source files`).
-- **Static Security (`bandit -r api core services main.py -c pyproject.toml`)**: Passed (`0` issues across `1409` lines scanned).
+- **Static Security (`bandit -r api core services main.py -c pyproject.toml`)**: Passed (`0` issues across `1469` lines scanned).
 - **Dependency Vulnerability Audit (`pip-audit -r requirements.txt`)**: Passed (`No known vulnerabilities found`).
-- **Test Suite & Coverage (`pytest --cov=api --cov=core --cov=services --cov=main --cov-fail-under=85`)**: **`47 passed`**, **`95.67%` total coverage** (`96%` rounded) with HTTP (`httpx.MockTransport`) and Gemini (`AsyncMock`) mocked:
+- **Python Test Suite & Coverage (`pytest --cov=api --cov=core --cov=services --cov=main --cov-fail-under=95`)**: **`50 passed`**, **`95.94%` total coverage** (`96%` rounded) with HTTP (`httpx.MockTransport`) and Gemini (`AsyncMock`) mocked:
   - `tests/test_risk_engine.py`: US EPA AQI boundary values (`0`, `50`, `50.1`, `51`, `100`, `101`, `150`, `151`, `200`, `201`, `300`, `301`, `500`), sensitive household escalation, window selection.
   - `tests/test_impact_calc.py`: Documented constant calculations and citations across all commute/cooking/purifier combinations.
   - `tests/test_aqi_client.py`: Geocoding, 24h hourly slicing, TTL cache hit/expiry/eviction, transient retry, upstream failure.
   - `tests/test_security.py`: Allow-list validation, prompt-injection blocking, `<USER_PROFILE_DATA>` delimiting, log secret redaction.
   - `tests/test_advice_generator.py`: Structured Gemini output parsing, system prompt isolation, fallback on missing key / invalid JSON / runtime errors in `en` and `hi`.
-  - `tests/test_api.py`: `/healthz`, `/api/v1/plan` (city & GPS), HTTP `404`/`413`/`422`/`429`/`503`, security headers, CSP compliance (no inline scripts/styles).
+  - `tests/test_api.py`: `/healthz`, `/api/v1/plan` (city & GPS), HTTP `404`/`413`/`422`/`429`/`503`, spoofed `X-Forwarded-For` rejection, `TRUSTED_PROXY_COUNT` right-hop resolution, chunked streaming 16 KB body cap, security headers, CSP compliance.
+- **Frontend Unit Tests (`node --test tests/frontend/app.test.mjs`)**: **`3 passed`** (empty-location validation & `aria-invalid` focus handling, `renderPlan` risk badge/sections & Hindi toggle, API error state handling).
+- **Automated WCAG 2.2 AA Audit (`tests/frontend/a11y_check.mjs` with `axe-core` + `jsdom`)**: **`0` violations** (`21` checks passed on initial form state, `25` checks passed on rendered results state).
 
 ---
 
@@ -177,3 +192,12 @@ gcloud run deploy smog-day-planner \
 - It runs **server-side only** using `GEMINI_API_KEY` from environment variables.
 - It enforces **structured JSON output** (`response_mime_type="application/json"`, `response_schema=AdvicePlanLLM`) grounded in the deterministic outputs of `risk_engine.py` and `impact_calc.py`.
 - It is **never** called from the browser and **never** responsible for AQI classification, window selection, or impact math.
+
+---
+
+## Built with Google Antigravity
+
+This repository was engineered using **Google Antigravity** as an AI development environment:
+- **Staged Implementation**: Built incrementally across core domain services, FastAPI + WCAG 2.2 AA static UI, and security/CI/Cloud Run hardening on a single `main` branch.
+- **Automated Verification**: Used Antigravity's integrated terminal and verification workflows to enforce `ruff`, strict `mypy`, `bandit`, `pip-audit`, `pytest` (`95.94%` coverage), Node.js frontend tests, and `axe-core` WCAG 2.2 AA audits before every commit.
+- **Security & Grounding Review**: Iteratively audited proxy header handling (`TRUSTED_PROXY_COUNT`), streaming body caps, prompt-injection delimiters, and non-color-only UI cues.
