@@ -40,7 +40,7 @@ jobs:
         run: pytest --cov=api --cov=core --cov=services --cov=main --cov-report=term-missing --cov-fail-under=95
 
       - name: Set up Node.js 22 for frontend and a11y checks
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
