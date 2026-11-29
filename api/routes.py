@@ -1,10 +1,10 @@
 """FastAPI route handlers for health check and Smog-Day Planner API."""
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, status
 
+from api.dependencies import AqiClientDep, SettingsDep
 from api.schemas import HealthResponse, PlanRequest, PlanResponse
-from core.config import Settings, get_settings
-from services.aqi_client import LocationNotFoundError, OpenMeteoClient, UpstreamServiceError
+from services.aqi_client import LocationNotFoundError, UpstreamServiceError
 from services.planner import MissingLocationError, build_plan
 
 router = APIRouter()
@@ -12,18 +12,18 @@ router = APIRouter()
 
 @router.get("/health", response_model=HealthResponse, tags=["system"])
 @router.get("/healthz", response_model=HealthResponse, tags=["system"])
-async def health_check(request: Request) -> HealthResponse:
+async def health_check(settings: SettingsDep) -> HealthResponse:
     """Return service liveness metadata."""
-    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
     return HealthResponse(status="ok", service="smog-day-planner", version=settings.app_version)
 
 
 @router.post("/api/v1/plan", response_model=PlanResponse, tags=["planner"])
-async def create_plan(payload: PlanRequest, request: Request) -> PlanResponse:
+async def create_plan(
+    payload: PlanRequest,
+    aqi_client: AqiClientDep,
+    settings: SettingsDep,
+) -> PlanResponse:
     """Compute air quality risk, documented impacts, and personalized daily plan."""
-    aqi_client: OpenMeteoClient = request.app.state.aqi_client
-    settings: Settings = request.app.state.settings
-
     try:
         return await build_plan(payload, aqi_client, settings)
     except MissingLocationError as exc:

@@ -1,5 +1,7 @@
-"""FastAPI application factory and static frontend hosting."""
+"""FastAPI application factory, lifespan management, and static frontend hosting."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -52,16 +54,30 @@ def create_app(
     resolved_settings = settings or get_settings()
     configure_logging(resolved_settings.log_level)
 
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        """Manage startup creation and graceful shutdown of OpenMeteoClient."""
+        if getattr(application.state, "aqi_client", None) is None:
+            application.state.aqi_client = OpenMeteoClient(resolved_settings)
+        try:
+            yield
+        finally:
+            active_client: OpenMeteoClient | None = getattr(application.state, "aqi_client", None)
+            if active_client is not None:
+                await active_client.aclose()
+
     is_prod = resolved_settings.environment == "production"
     application = FastAPI(
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
+        lifespan=lifespan,
         docs_url=None if is_prod else "/docs",
         redoc_url=None if is_prod else "/redoc",
         openapi_url=None if is_prod else "/openapi.json",
     )
     application.state.settings = resolved_settings
-    application.state.aqi_client = aqi_client or OpenMeteoClient(resolved_settings)
+    if aqi_client is not None:
+        application.state.aqi_client = aqi_client
     _configure_middleware(application, resolved_settings)
 
     @application.exception_handler(Exception)

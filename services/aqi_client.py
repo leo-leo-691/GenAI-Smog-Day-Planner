@@ -136,7 +136,9 @@ class OpenMeteoClient:
     ) -> None:
         """Initialize client with settings and optional injected AsyncClient."""
         self._settings = settings
-        self._external_client = http_client
+        self._http_client = http_client or httpx.AsyncClient(
+            timeout=httpx.Timeout(settings.http_timeout_seconds)
+        )
         self._aqi_cache: TTLCache[AirQualityData] = TTLCache(
             ttl_seconds=settings.aqi_cache_ttl_seconds,
             max_entries=settings.aqi_cache_max_entries,
@@ -146,6 +148,16 @@ class OpenMeteoClient:
             max_entries=settings.aqi_cache_max_entries,
         )
 
+    @property
+    def http_client(self) -> httpx.AsyncClient:
+        """Return the underlying async HTTP client."""
+        return self._http_client
+
+    async def aclose(self) -> None:
+        """Close the underlying httpx AsyncClient if it is not already closed."""
+        if not self._http_client.is_closed:
+            await self._http_client.aclose()
+
     async def _send_request(
         self,
         url: str,
@@ -153,11 +165,7 @@ class OpenMeteoClient:
         timeout: httpx.Timeout,
     ) -> dict[str, Any]:
         """Issue one HTTP GET call and validate JSON object structure."""
-        if self._external_client is not None:
-            response = await self._external_client.get(url, params=params, timeout=timeout)
-        else:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.get(url, params=params)
+        response = await self._http_client.get(url, params=params, timeout=timeout)
 
         if response.status_code in _RETRYABLE_STATUS_CODES:
             raise UpstreamServiceError(f"Upstream returned status {response.status_code}")

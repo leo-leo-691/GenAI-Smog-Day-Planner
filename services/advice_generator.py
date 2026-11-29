@@ -4,7 +4,10 @@ import asyncio
 import json
 from functools import lru_cache
 
+import httpx
+import pydantic
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 
 from core.config import Settings
@@ -260,7 +263,13 @@ async def generate_advice(
         )
         parsed = AdvicePlanLLM.model_validate_json(response.text or "")
         return _sanitize_advice_plan(parsed, profile.language)
-    except Exception as exc:
+    except (
+        genai_errors.APIError,
+        TimeoutError,
+        pydantic.ValidationError,
+        ValueError,
+        httpx.HTTPError,
+    ) as exc:
         logger.warning(
             "Gemini generation failed (%s); using deterministic fallback.",
             type(exc).__name__,
