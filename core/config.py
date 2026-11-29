@@ -28,7 +28,7 @@ class Settings(BaseSettings):
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
-    gemini_timeout_seconds: float = Field(default=12.0, ge=1.0, le=60.0)
+    gemini_timeout_seconds: float = Field(default=25.0, ge=1.0, le=60.0)
 
     aqi_api_url: str = "https://air-quality-api.open-meteo.com/v1/air-quality"
     geocoding_api_url: str = "https://geocoding-api.open-meteo.com/v1/search"
