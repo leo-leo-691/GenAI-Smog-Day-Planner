@@ -312,6 +312,10 @@ select {
   gap: 1.25rem;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .risk-banner {
   border-width: 2px;
   border-left-width: 0.5rem;

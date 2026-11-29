@@ -1,6 +1,6 @@
 [project]
 name = "smog-day-planner"
-version = "1.0.0"
+version = "1.1.0"
 description = "GenAI-powered Urban Air Quality Assistant for severe winter smog"
 requires-python = ">=3.12"
 

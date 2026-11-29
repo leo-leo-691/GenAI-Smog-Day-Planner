@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException, Request, status
 
 from api.schemas import HealthResponse, PlanRequest, PlanResponse
-from core.config import Settings
+from core.config import Settings, get_settings
 from core.logging import get_logger
 from services.advice_generator import generate_advice
 from services.aqi_client import LocationNotFoundError, OpenMeteoClient, UpstreamServiceError
@@ -16,9 +16,10 @@ router = APIRouter()
 
 @router.get("/health", response_model=HealthResponse, tags=["system"])
 @router.get("/healthz", response_model=HealthResponse, tags=["system"])
-async def health_check() -> HealthResponse:
+async def health_check(request: Request) -> HealthResponse:
     """Return service liveness metadata."""
-    return HealthResponse(status="ok", service="smog-day-planner", version="1.0.0")
+    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+    return HealthResponse(status="ok", service="smog-day-planner", version=settings.app_version)
 
 
 @router.post("/api/v1/plan", response_model=PlanResponse, tags=["planner"])

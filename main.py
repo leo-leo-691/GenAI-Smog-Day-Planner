@@ -33,7 +33,7 @@ def create_app(
     is_prod = resolved_settings.environment == "production"
     application = FastAPI(
         title=resolved_settings.app_name,
-        version="1.0.0",
+        version=resolved_settings.app_version,
         docs_url=None if is_prod else "/docs",
         redoc_url=None if is_prod else "/redoc",
         openapi_url=None if is_prod else "/openapi.json",

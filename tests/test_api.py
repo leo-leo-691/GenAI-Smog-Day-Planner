@@ -60,18 +60,21 @@ def _mock_open_meteo_client(settings: Settings) -> OpenMeteoClient:
 
 
 def test_healthz_and_security_headers() -> None:
-    """Health check and static HTML return expected security headers."""
+    """Health checks (/health and /healthz) and static HTML return expected metadata and headers."""
     settings = Settings(gemini_api_key=None)
     app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
     client = TestClient(app)
 
-    health = client.get("/healthz")
-    assert health.status_code == 200
-    assert health.json()["status"] == "ok"
-    assert client.get("/health").status_code == 200
-    assert health.headers["X-Content-Type-Options"] == "nosniff"
-    assert health.headers["X-Frame-Options"] == "DENY"
-    assert "script-src 'self'" in health.headers["Content-Security-Policy"]
+    for endpoint in ("/healthz", "/health"):
+        res = client.get(endpoint)
+        assert res.status_code == 200
+        payload = res.json()
+        assert payload["status"] == "ok"
+        assert payload["service"] == "smog-day-planner"
+        assert payload["version"] == "1.1.0"
+        assert res.headers["X-Content-Type-Options"] == "nosniff"
+        assert res.headers["X-Frame-Options"] == "DENY"
+        assert "script-src 'self'" in res.headers["Content-Security-Policy"]
 
     index = client.get("/")
     assert index.status_code == 200

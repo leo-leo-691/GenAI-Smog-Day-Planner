@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Smog-Day Planner"
+    app_version: str = "1.1.0"
     environment: str = Field(
         default="development",
         pattern="^(development|staging|production|test)$",
