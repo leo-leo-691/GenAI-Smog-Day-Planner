@@ -14,6 +14,7 @@ logger = get_logger(__name__)
 router = APIRouter()
 
 
+@router.get("/health", response_model=HealthResponse, tags=["system"])
 @router.get("/healthz", response_model=HealthResponse, tags=["system"])
 async def health_check() -> HealthResponse:
     """Return service liveness metadata."""

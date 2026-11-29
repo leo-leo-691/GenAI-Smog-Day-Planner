@@ -68,6 +68,7 @@ def test_healthz_and_security_headers() -> None:
     health = client.get("/healthz")
     assert health.status_code == 200
     assert health.json()["status"] == "ok"
+    assert client.get("/health").status_code == 200
     assert health.headers["X-Content-Type-Options"] == "nosniff"
     assert health.headers["X-Frame-Options"] == "DENY"
     assert "script-src 'self'" in health.headers["Content-Security-Policy"]
