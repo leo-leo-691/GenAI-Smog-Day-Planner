@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     allowed_origins: str = "http://localhost:8080,http://127.0.0.1:8080"
 
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
     gemini_timeout_seconds: float = Field(default=12.0, ge=1.0, le=60.0)
 
     aqi_api_url: str = "https://air-quality-api.open-meteo.com/v1/air-quality"

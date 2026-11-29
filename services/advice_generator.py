@@ -2,10 +2,10 @@
 
 import asyncio
 import json
+from functools import lru_cache
 
 from google import genai
 from google.genai import types
-from pydantic import ValidationError
 
 from core.config import Settings
 from core.logging import get_logger
@@ -21,6 +21,13 @@ from services.models import (
 )
 
 logger = get_logger(__name__)
+
+
+@lru_cache(maxsize=1)
+def _get_client(api_key: str) -> genai.Client:
+    """Return a cached Google GenAI client instance per API key."""
+    return genai.Client(api_key=api_key)
+
 
 _SYSTEM_INSTRUCTION = (
     "You are Smog-Day Planner, a public-health communication assistant. "
@@ -308,7 +315,7 @@ async def generate_advice(
     )
 
     try:
-        client = genai.Client(api_key=api_key)
+        client = _get_client(api_key)
         response = await asyncio.wait_for(
             client.aio.models.generate_content(
                 model=settings.gemini_model,
@@ -325,15 +332,9 @@ async def generate_advice(
         raw_text = response.text or ""
         parsed = AdvicePlanLLM.model_validate_json(raw_text)
         return _sanitize_advice_plan(parsed, profile.language)
-    except (TimeoutError, ValidationError, ValueError, RuntimeError, OSError) as exc:
-        logger.warning(
-            "Gemini generation failed (%s); using deterministic fallback.",
-            type(exc).__name__,
-        )
-        return build_fallback_advice(air_quality.location_name, profile, risk, impacts)
     except Exception as exc:
         logger.warning(
-            "Unexpected Gemini error (%s); using deterministic fallback.",
+            "Gemini generation failed (%s); using deterministic fallback.",
             type(exc).__name__,
         )
         return build_fallback_advice(air_quality.location_name, profile, risk, impacts)

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from core.config import Settings
-from services.advice_generator import generate_advice
+from services.advice_generator import _get_client, generate_advice
 from services.impact_calc import calculate_impacts
 from services.models import AdviceItem, AdvicePlanLLM, AirQualityData, UserProfile
 from services.risk_engine import assess_risk
@@ -122,6 +122,7 @@ async def test_generate_advice_uses_gemini_structured_output(
 
     mock_client = MagicMock()
     mock_client.aio.models.generate_content = AsyncMock(side_effect=fake_generate_content)
+    _get_client.cache_clear()
     monkeypatch.setattr("services.advice_generator.genai.Client", lambda api_key: mock_client)
 
     settings = Settings(gemini_api_key="test-fake-key-value")
@@ -134,6 +135,23 @@ async def test_generate_advice_uses_gemini_structured_output(
     assert "Morning school run at 8am" not in system_instruction
     assert "Delhi" not in system_instruction
     assert "<USER_PROFILE_DATA>" in str(captured_kwargs["contents"])
+
+
+def test_get_client_caches_instance(monkeypatch: pytest.MonkeyPatch) -> None:
+    """_get_client caches exactly one genai.Client per API key."""
+    created: list[str] = []
+
+    def mock_factory(api_key: str) -> MagicMock:
+        created.append(api_key)
+        return MagicMock()
+
+    _get_client.cache_clear()
+    monkeypatch.setattr("services.advice_generator.genai.Client", mock_factory)
+
+    c1 = _get_client("key-a")
+    c2 = _get_client("key-a")
+    assert c1 is c2
+    assert len(created) == 1
 
 
 @pytest.mark.asyncio
@@ -149,6 +167,7 @@ async def test_generate_advice_falls_back_on_invalid_json_or_error(
     mock_client.aio.models.generate_content = AsyncMock(
         return_value=SimpleNamespace(text="{not valid json")
     )
+    _get_client.cache_clear()
     monkeypatch.setattr("services.advice_generator.genai.Client", lambda api_key: mock_client)
 
     settings = Settings(gemini_api_key="test-fake-key-value")
