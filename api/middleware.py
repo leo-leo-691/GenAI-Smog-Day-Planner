@@ -2,7 +2,7 @@
 
 import time
 from collections import OrderedDict, deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
@@ -10,6 +10,10 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 _MAX_API_BODY_BYTES = 16_384
+_HTTP_413_TOO_LARGE = 413
+_HTTP_429_RATE_LIMITED = 429
+_CLIENT_IP_MAX_LEN = 64
+_DEFAULT_MAX_CLIENTS = 2048
 
 _CSP_POLICY = (
     "default-src 'self'; "
@@ -32,7 +36,12 @@ class _BodyTooLargeError(Exception):
 class SlidingWindowRateLimiter:
     """Bounded per-IP sliding-window rate limiter."""
 
-    def __init__(self, max_requests: int, window_seconds: int, max_clients: int = 2048) -> None:
+    def __init__(
+        self,
+        max_requests: int,
+        window_seconds: int,
+        max_clients: int = _DEFAULT_MAX_CLIENTS,
+    ) -> None:
         """Initialize rate limiter thresholds and client table cap."""
         self._max_requests = max_requests
         self._window_seconds = window_seconds
@@ -64,19 +73,70 @@ class SlidingWindowRateLimiter:
         return True, 0
 
 
+def _extract_forwarded_ip(request: Request, trusted_proxy_count: int) -> str | None:
+    """Select the real client IP from right-side trusted proxy hops when configured."""
+    if trusted_proxy_count <= 0:
+        return None
+    forwarded = request.headers.get("x-forwarded-for", "")
+    hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
+    if len(hops) < trusted_proxy_count:
+        return None
+    selected = hops[-trusted_proxy_count]
+    return selected[:_CLIENT_IP_MAX_LEN] if selected else None
+
+
 def _client_ip(request: Request, trusted_proxy_count: int = 0) -> str:
     """Extract client IP using connection peer by default or trusted right-side proxy hops."""
-    if trusted_proxy_count > 0:
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
-            if len(hops) >= trusted_proxy_count:
-                selected = hops[-trusted_proxy_count]
-                if selected:
-                    return selected[:64]
+    forwarded_ip = _extract_forwarded_ip(request, trusted_proxy_count)
+    if forwarded_ip:
+        return forwarded_ip
     if request.client and request.client.host:
-        return request.client.host[:64]
+        return request.client.host[:_CLIENT_IP_MAX_LEN]
     return "unknown"
+
+
+def _content_length_exceeds(headers: Iterable[tuple[bytes, bytes]], max_bytes: int) -> bool:
+    """Return True when a Content-Length header exceeds the configured byte cap."""
+    for raw_name, raw_val in headers:
+        if raw_name.lower() == b"content-length":
+            val_str = raw_val.decode("latin-1").strip()
+            return val_str.isdigit() and int(val_str) > max_bytes
+    return False
+
+
+async def _buffer_limited_body(receive: Receive, max_bytes: int) -> deque[Message]:
+    """Buffer incoming request chunks up to max_bytes or raise _BodyTooLargeError."""
+    buffered: deque[Message] = deque()
+    total_bytes = 0
+    while True:
+        message = await receive()
+        buffered.append(message)
+        if message["type"] == "http.disconnect":
+            return buffered
+        total_bytes += len(message.get("body", b""))
+        if total_bytes > max_bytes:
+            raise _BodyTooLargeError
+        if message["type"] == "http.request" and not message.get("more_body", False):
+            return buffered
+
+
+def _limited_receive(buffered: deque[Message], receive: Receive) -> Receive:
+    """Wrap ASGI receive callable to replay buffered body chunks first."""
+
+    async def replay_receive() -> Message:
+        if buffered:
+            return buffered.popleft()
+        return await receive()
+
+    return replay_receive
+
+
+def _payload_too_large_response() -> JSONResponse:
+    """Build standard HTTP 413 response payload."""
+    return JSONResponse(
+        status_code=_HTTP_413_TOO_LARGE,
+        content={"detail": "Request payload too large."},
+    )
 
 
 class MaxBodySizeMiddleware:
@@ -93,48 +153,17 @@ class MaxBodySizeMiddleware:
             await self.app(scope, receive, send)
             return
 
-        for raw_name, raw_val in scope.get("headers", []):
-            if raw_name.lower() == b"content-length":
-                val_str = raw_val.decode("latin-1").strip()
-                if val_str.isdigit() and int(val_str) > self._max_bytes:
-                    response = JSONResponse(
-                        status_code=413,
-                        content={"detail": "Request payload too large."},
-                    )
-                    await response(scope, receive, send)
-                    return
-
-        buffered: list[Message] = []
-        total_bytes = 0
-        try:
-            while True:
-                message = await receive()
-                if message["type"] == "http.disconnect":
-                    buffered.append(message)
-                    break
-                body = message.get("body", b"")
-                total_bytes += len(body)
-                if total_bytes > self._max_bytes:
-                    raise _BodyTooLargeError
-                buffered.append(message)
-                if message["type"] == "http.request" and not message.get("more_body", False):
-                    break
-        except _BodyTooLargeError:
-            response = JSONResponse(
-                status_code=413,
-                content={"detail": "Request payload too large."},
-            )
-            await response(scope, receive, send)
+        if _content_length_exceeds(scope.get("headers", []), self._max_bytes):
+            await _payload_too_large_response()(scope, receive, send)
             return
 
-        queue = deque(buffered)
+        try:
+            buffered = await _buffer_limited_body(receive, self._max_bytes)
+        except _BodyTooLargeError:
+            await _payload_too_large_response()(scope, receive, send)
+            return
 
-        async def replay_receive() -> Message:
-            if queue:
-                return queue.popleft()
-            return await receive()
-
-        await self.app(scope, replay_receive, send)
+        await self.app(scope, _limited_receive(buffered, receive), send)
 
 
 class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
@@ -163,7 +192,7 @@ class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
             allowed, retry_after = self._limiter.is_allowed(client_ip)
             if not allowed:
                 response: Response = JSONResponse(
-                    status_code=429,
+                    status_code=_HTTP_429_RATE_LIMITED,
                     content={"detail": "Too many requests. Please wait a moment and try again."},
                     headers={"Retry-After": str(retry_after)},
                 )

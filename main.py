@@ -22,6 +22,28 @@ logger = get_logger(__name__)
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
+def _configure_middleware(application: FastAPI, settings: Settings) -> None:
+    """Attach body-cap, security headers, rate-limit, GZip, and CORS middleware."""
+    limiter = SlidingWindowRateLimiter(
+        max_requests=settings.rate_limit_requests,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+    application.add_middleware(MaxBodySizeMiddleware)
+    application.add_middleware(
+        SecurityAndRateLimitMiddleware,
+        limiter=limiter,
+        trusted_proxy_count=settings.trusted_proxy_count,
+    )
+    application.add_middleware(GZipMiddleware, minimum_size=500)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.parsed_allowed_origins(),
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
+
+
 def create_app(
     settings: Settings | None = None,
     aqi_client: OpenMeteoClient | None = None,
@@ -38,28 +60,9 @@ def create_app(
         redoc_url=None if is_prod else "/redoc",
         openapi_url=None if is_prod else "/openapi.json",
     )
-
     application.state.settings = resolved_settings
     application.state.aqi_client = aqi_client or OpenMeteoClient(resolved_settings)
-
-    limiter = SlidingWindowRateLimiter(
-        max_requests=resolved_settings.rate_limit_requests,
-        window_seconds=resolved_settings.rate_limit_window_seconds,
-    )
-    application.add_middleware(MaxBodySizeMiddleware)
-    application.add_middleware(
-        SecurityAndRateLimitMiddleware,
-        limiter=limiter,
-        trusted_proxy_count=resolved_settings.trusted_proxy_count,
-    )
-    application.add_middleware(GZipMiddleware, minimum_size=500)
-    application.add_middleware(
-        CORSMiddleware,
-        allow_origins=resolved_settings.parsed_allowed_origins(),
-        allow_credentials=False,
-        allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
-    )
+    _configure_middleware(application, resolved_settings)
 
     @application.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
