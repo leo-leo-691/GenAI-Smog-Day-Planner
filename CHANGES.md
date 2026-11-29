@@ -1,5 +1,12 @@
 # Changelog — Deployed Version Summary
 
+## v1.3.0 — Idiomatic DI, Lifespan Pooling, Narrow Exceptions & Full JS Tooling (`main`)
+
+- **Narrow Exception Handling (`services/advice_generator.py`)**: Replaced broad `except Exception` with explicit catching of `(genai_errors.APIError, TimeoutError, pydantic.ValidationError, ValueError, httpx.HTTPError)` backed by parametrised tests verifying deterministic fallback on each failure mode.
+- **Idiomatic FastAPI Dependency Injection & Lifespan (`api/dependencies.py`, `api/routes.py`, `main.py`, `services/aqi_client.py`)**: Introduced `SettingsDep` and `AqiClientDep` (`Annotated[..., Depends(...)]`) plus a FastAPI `lifespan` context manager that initializes `OpenMeteoClient` (reusing one `httpx.AsyncClient` connection pool) and closes it cleanly on shutdown.
+- **Shared Pytest Fixtures (`tests/conftest.py`)**: Deduplicated repeated `Settings`, profile, air quality, and mocked client setup across backend test files while raising total coverage to `97.24%` (`62 passed`).
+- **Frontend Tooling & DOM Registry (`static/js/dom.js`, `package.json`, `eslint.config.js`, `.prettierrc`, `jsconfig.json`)**: Added a centralized, frozen `getDom()` lookup registry, `// @ts-check` JSDoc types across all 6 JS modules (`<= 30` lines/function), ESLint, Prettier, TypeScript `checkJs`, `package-lock.json`, expanded frontend unit tests (`7 passed`), and updated CI & `.pre-commit-config.yaml`.
+
 ## v1.2.0 — Maintainability Refactor & Stricter Quality Gates (`main`)
 
 Refactor for maintainability: enums, data-driven i18n fallback, planner service, complexity at most 10, ES-module frontend, stricter ruff.

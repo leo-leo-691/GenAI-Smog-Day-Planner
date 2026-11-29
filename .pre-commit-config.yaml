@@ -16,3 +16,18 @@ repos:
           - fastapi>=0.165.0
           - httpx>=0.27.0
           - pytest>=8.0
+
+  - repo: local
+    hooks:
+      - id: eslint
+        name: ESLint (JavaScript)
+        entry: npm run lint
+        language: system
+        types_or: [javascript]
+        pass_filenames: false
+      - id: prettier
+        name: Prettier (Frontend)
+        entry: npm run format:check
+        language: system
+        types_or: [javascript, css, html]
+        pass_filenames: false

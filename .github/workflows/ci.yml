@@ -47,10 +47,20 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Install Node dependencies and run frontend quality checks
+        run: npm ci
+
+      - name: Lint JavaScript
+        run: npm run lint
+
+      - name: Check frontend formatting
+        run: npm run format:check
+
+      - name: Typecheck JavaScript modules
+        run: npm run typecheck
+
       - name: Run frontend unit tests
-        run: node --test tests/frontend/app.test.mjs
+        run: npm test
 
       - name: Run automated WCAG 2.2 AA check (axe-core + jsdom)
-        run: |
-          npm install --no-save axe-core jsdom
-          node tests/frontend/a11y_check.mjs
+        run: npm run a11y
