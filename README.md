@@ -1,6 +1,6 @@
 # Smog-Day Planner — Urban Air Quality Assistant
 
-Live demo: <Cloud Run URL>
+Live demo: https://smog-day-planner-1058287937317.asia-south1.run.app
 
 > **Hack2skill PromptWars Challenge 6: Urban Air Quality Assistant**
 > Helping families and communities navigate severe winter smog with live AQI forecasts, deterministic health rules, documented impact estimates, and grounded bilingual GenAI advice.
