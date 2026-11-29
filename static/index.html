@@ -59,9 +59,9 @@
         </p>
 
         <form id="planner-form" novalidate>
-          <div class="location-row">
-            <div class="field-group grow">
-              <label for="city-input" data-i18n="cityLabel">City or town</label>
+          <div class="field-group">
+            <label for="city-input" data-i18n="cityLabel">City or town</label>
+            <div class="input-with-actions">
               <input
                 id="city-input"
                 name="city"
@@ -71,30 +71,29 @@
                 placeholder="e.g., Delhi, Gurugram, Lucknow"
                 aria-describedby="city-hint"
               />
-              <span id="city-hint" class="field-hint" data-i18n="cityHint">
-                Required unless using browser location below.
-              </span>
+              <div class="geo-actions">
+                <button
+                  type="button"
+                  id="geo-btn"
+                  class="btn btn-secondary"
+                  data-i18n="useLocationBtn"
+                >
+                  Use my location
+                </button>
+                <button
+                  type="button"
+                  id="clear-geo-btn"
+                  class="btn btn-ghost"
+                  hidden
+                  data-i18n="clearGeoBtn"
+                >
+                  Clear GPS
+                </button>
+              </div>
             </div>
-
-            <div class="geo-actions">
-              <button
-                type="button"
-                id="geo-btn"
-                class="btn btn-secondary"
-                data-i18n="useLocationBtn"
-              >
-                Use my location
-              </button>
-              <button
-                type="button"
-                id="clear-geo-btn"
-                class="btn btn-ghost"
-                hidden
-                data-i18n="clearGeoBtn"
-              >
-                Clear GPS
-              </button>
-            </div>
+            <span id="city-hint" class="field-hint" data-i18n="cityHint">
+              Required unless using browser location below.
+            </span>
           </div>
 
           <p id="geo-status" class="geo-status" aria-live="polite" hidden></p>

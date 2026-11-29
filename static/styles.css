@@ -159,22 +159,29 @@ h3 {
   margin-top: 0;
 }
 
-.location-row {
+.input-with-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.85rem;
-  align-items: flex-end;
+  gap: 0.5rem;
+  align-items: stretch;
 }
 
-.grow {
+.input-with-actions input {
   flex: 1 1 16rem;
+  min-width: 0;
 }
 
 .geo-actions {
   display: flex;
-  flex-wrap: wrap;
   gap: 0.5rem;
-  padding-bottom: 1.35rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 479px) {
+  .geo-actions,
+  .geo-actions .btn {
+    flex: 1 1 100%;
+  }
 }
 
 .field-group {
