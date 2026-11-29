@@ -4,7 +4,7 @@ A grounded GenAI assistant that helps urban families navigate severe winter smog
 
 [![CI](https://github.com/leo-leo-691/GenAI-Smog-Day-Planner/actions/workflows/ci.yml/badge.svg)](https://github.com/leo-leo-691/GenAI-Smog-Day-Planner/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.135-009688?logo=fastapi&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white)
 ![Gemini 3.8 Flash](https://img.shields.io/badge/Gemini-3.8%20Flash-4285F4?logo=googlegemini&logoColor=white)
 ![Cloud Run](https://img.shields.io/badge/Google%20Cloud%20Run-Deployed-4285F4?logo=googlecloud&logoColor=white)
 ![Coverage](https://img.shields.io/badge/Coverage-96.19%25-brightgreen)
@@ -142,7 +142,6 @@ flowchart LR
 ```text
 .
 ├── .github/
-│   ├── dependabot.yml
 │   └── workflows/
 │       └── ci.yml
 ├── api/
@@ -212,7 +211,7 @@ sequenceDiagram
     participant Gemini as Gemini 3.8 Flash
 
     User->>MW: POST /api/v1/plan (JSON)
-    MW->>MW: Verify body <= 16 KB & Rate Limit
+    MW->>MW: Verify body max 16 KB & Rate Limit
     MW->>Route: Forward request
     Route->>Route: Validate & sanitize PlanRequest
     Route->>AQI: resolve_city / fetch_air_quality
@@ -228,7 +227,7 @@ sequenceDiagram
     Engine-->>Route: List of ImpactEstimate
     Route->>GenAI: generate_advice(settings, aqi, profile, risk, impacts)
     alt Gemini Key Present & Within 25s
-        GenAI->>Gemini: Structured JSON prompt (<USER_PROFILE_DATA>)
+        GenAI->>Gemini: Structured JSON prompt (user data delimited)
         Gemini-->>GenAI: AdvicePlanLLM JSON
         GenAI->>GenAI: Validate schema & sanitize_llm_text
         GenAI-->>Route: AdvicePlan (source="gemini")
@@ -334,7 +333,7 @@ Full security policy and vulnerability disclosure instructions are documented in
 | **Oversized Bodies** | `MaxBodySizeMiddleware` counts actual raw bytes streamed (not only `Content-Length`), rejecting chunked or oversized payloads > 16 KB with `413 Payload Too Large`. |
 | **Header Spoofing** | Rate limiter ignores `X-Forwarded-For` unless `TRUSTED_PROXY_COUNT > 0`. Deployed on Cloud Run with `TRUSTED_PROXY_COUNT=1` (`0` locally) to extract the real client hop from the right. |
 | **Clickjacking & Sniffing** | Injects `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`, `Referrer-Policy`, and `Permissions-Policy`. |
-| **Supply Chain** | Pinned dependencies in [requirements.txt](requirements.txt), automated `bandit` SAST and `pip-audit` CVE scanning in CI, plus [dependabot.yml](.github/dependabot.yml). |
+| **Supply Chain** | Pinned dependencies in [requirements.txt](requirements.txt) with automated `bandit` SAST and `pip-audit` CVE scanning in CI. |
 | **Container Hardening** | [Dockerfile](Dockerfile) uses `python:3.12-slim` and drops privileges to non-root user `appuser`. |
 
 ---
@@ -377,7 +376,7 @@ flowchart LR
     Ruff["ruff check ."] --> Mypy["mypy strict"]
     Mypy --> Bandit["bandit SAST"]
     Bandit --> PipAudit["pip-audit CVEs"]
-    PipAudit --> Pytest["pytest (>=95% cov)"]
+    PipAudit --> Pytest["pytest (95%+ cov)"]
     Pytest --> NodeTest["node --test app.test.mjs"]
     NodeTest --> Axe["axe-core + jsdom a11y"]
 ```

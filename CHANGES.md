@@ -3,7 +3,7 @@
 ## v1.1.1 — Final Hackathon Polish & Documentation Overhaul (`main`)
 
 - **Single Source of Truth Versioning**: Consolidated version `1.1.0` across `core/config.py` (`Settings.app_version`), `main.py`, `api/routes.py` (`/health` and `/healthz` responses), and `pyproject.toml`.
-- **Security & Compliance**: Added `SECURITY.md` (secrets management, vulnerability disclosure, security controls), MIT `LICENSE`, and `.github/dependabot.yml` for weekly `pip` and `github-actions` security updates.
+- **Security & Compliance**: Added `SECURITY.md` (secrets management, vulnerability disclosure, security controls) and MIT `LICENSE`.
 - **UI Polish**: Added explicit `[hidden] { display: none !important; }` CSS rule in `static/styles.css` so unpopulated results stay hidden until a plan is generated.
 - **Documentation & Visuals**: Rewrote `README.md` with GitHub-rendered Mermaid architecture/sequence/decision/CI diagrams, verified live API examples, live app screenshots (`docs/screenshots/`), and synced test/coverage metrics (`51 passed`, `96.19%` coverage; `3` frontend unit tests; `46` automated `axe-core` WCAG 2.2 AA checks).
 
