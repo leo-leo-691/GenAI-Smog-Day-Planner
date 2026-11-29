@@ -1,4 +1,4 @@
-"""API integration, security header, rate-limit, and accessibility static tests."""
+"""API integration, security header, rate-limit, lifespan, and DI tests."""
 
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -7,87 +7,34 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from api.dependencies import get_app_settings, get_aqi_client
 from core.config import Settings
 from main import create_app
 from services.aqi_client import OpenMeteoClient
+from tests.conftest import build_mock_aqi_client
 
 
-def _mock_open_meteo_client(settings: Settings) -> OpenMeteoClient:
-    """Build an OpenMeteoClient backed by mocked HTTP responses."""
-    hourly_times = [f"2026-11-27T{h:02d}:00" for h in range(24)]
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if "geocoding-api" in str(request.url):
-            name = request.url.params.get("name", "")
-            if name.lower() == "unknowncity":
-                return httpx.Response(200, json={"results": []})
-            return httpx.Response(
-                200,
-                json={
-                    "results": [
-                        {
-                            "name": "Delhi",
-                            "country": "India",
-                            "latitude": 28.65,
-                            "longitude": 77.23,
-                        }
-                    ]
-                },
-            )
-        return httpx.Response(
-            200,
-            json={
-                "timezone": "Asia/Kolkata",
-                "current": {
-                    "time": "2026-11-27T08:00",
-                    "us_aqi": 185,
-                    "pm2_5": 98.0,
-                    "pm10": 150.0,
-                    "nitrogen_dioxide": 41.0,
-                },
-                "hourly": {
-                    "time": hourly_times,
-                    "us_aqi": [210 - (h * 4 if 6 <= h <= 15 else 0) for h in range(24)],
-                    "pm2_5": [90.0 for _ in range(24)],
-                    "pm10": [140.0 for _ in range(24)],
-                    "nitrogen_dioxide": [38.0 for _ in range(24)],
-                },
-            },
-        )
-
-    async_http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    return OpenMeteoClient(settings, http_client=async_http)
-
-
-def test_healthz_and_security_headers() -> None:
+def test_healthz_and_security_headers(api_client: TestClient) -> None:
     """Health checks (/health and /healthz) and static HTML return expected metadata and headers."""
-    settings = Settings(gemini_api_key=None)
-    app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
-    client = TestClient(app)
-
     for endpoint in ("/healthz", "/health"):
-        res = client.get(endpoint)
+        res = api_client.get(endpoint)
         assert res.status_code == 200
         payload = res.json()
         assert payload["status"] == "ok"
         assert payload["service"] == "smog-day-planner"
-        assert payload["version"] == "1.2.0"
+        assert payload["version"] == "1.3.0"
         assert res.headers["X-Content-Type-Options"] == "nosniff"
         assert res.headers["X-Frame-Options"] == "DENY"
         assert "script-src 'self'" in res.headers["Content-Security-Policy"]
 
-    index = client.get("/")
+    index = api_client.get("/")
     assert index.status_code == 200
     assert "Smog-Day Planner" in index.text
 
 
-def test_plan_endpoint_city_and_geolocation() -> None:
+def test_plan_endpoint_city_and_geolocation(api_client: TestClient) -> None:
     """POST /api/v1/plan supports both city lookup and browser coordinates."""
-    settings = Settings(gemini_api_key=None)
-    app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
-    client = TestClient(app)
-
-    city_resp = client.post(
+    city_resp = api_client.post(
         "/api/v1/plan",
         json={
             "city": "Delhi",
@@ -107,7 +54,7 @@ def test_plan_endpoint_city_and_geolocation() -> None:
     assert len(body["advice"]["indoor_hacks"]) == 2
     assert len(body["advice"]["low_emission_swaps"]) == 2
 
-    geo_resp = client.post(
+    geo_resp = api_client.post(
         "/api/v1/plan",
         json={"latitude": 28.65, "longitude": 77.23, "language": "hi"},
     )
@@ -115,16 +62,12 @@ def test_plan_endpoint_city_and_geolocation() -> None:
     assert geo_resp.json()["advice"]["language"] == "hi"
 
 
-def test_plan_endpoint_rejects_injection_and_missing_location() -> None:
+def test_plan_endpoint_rejects_injection_and_missing_location(api_client: TestClient) -> None:
     """Invalid location combos and prompt-injection payloads return HTTP 422."""
-    settings = Settings(gemini_api_key=None)
-    app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
-    client = TestClient(app)
-
-    missing_loc = client.post("/api/v1/plan", json={"language": "en"})
+    missing_loc = api_client.post("/api/v1/plan", json={"language": "en"})
     assert missing_loc.status_code == 422
 
-    injection = client.post(
+    injection = api_client.post(
         "/api/v1/plan",
         json={
             "city": "Delhi",
@@ -133,14 +76,14 @@ def test_plan_endpoint_rejects_injection_and_missing_location() -> None:
     )
     assert injection.status_code == 422
 
-    not_found = client.post("/api/v1/plan", json={"city": "unknowncity"})
+    not_found = api_client.post("/api/v1/plan", json={"city": "unknowncity"})
     assert not_found.status_code == 404
 
 
 def test_rate_limiting_returns_429() -> None:
     """Exceeding configured API rate limit returns HTTP 429 with Retry-After."""
-    settings = Settings(gemini_api_key=None, rate_limit_requests=2, rate_limit_window_seconds=60)
-    app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
+    cfg = Settings(gemini_api_key=None, rate_limit_requests=2, rate_limit_window_seconds=60)
+    app = create_app(settings=cfg, aqi_client=build_mock_aqi_client(cfg))
     client = TestClient(app)
 
     payload = {"latitude": 28.65, "longitude": 77.23}
@@ -162,13 +105,9 @@ def test_frontend_has_no_inline_scripts_or_styles() -> None:
     assert 'class="skip-link"' in html
 
 
-def test_oversized_payload_and_upstream_error_handling() -> None:
+def test_oversized_payload_and_upstream_error_handling(api_client: TestClient) -> None:
     """Oversized requests return 413 and upstream/internal errors hide stack traces."""
-    settings = Settings(gemini_api_key=None)
-    app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
-    client = TestClient(app)
-
-    oversized = client.post(
+    oversized = api_client.post(
         "/api/v1/plan",
         content=b'{"city":"Delhi","routine_note":"' + (b"a" * 17000) + b'"}',
         headers={"Content-Type": "application/json"},
@@ -176,32 +115,30 @@ def test_oversized_payload_and_upstream_error_handling() -> None:
     assert oversized.status_code == 413
     assert "detail" in oversized.json()
 
-    def failing_handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(500, json={"error": "upstream crash"})
-
-    failing_http = httpx.AsyncClient(transport=httpx.MockTransport(failing_handler))
-    failing_app = create_app(
-        settings=Settings(gemini_api_key=None, http_max_retries=0),
-        aqi_client=OpenMeteoClient(
-            Settings(gemini_api_key=None, http_max_retries=0),
-            http_client=failing_http,
-        ),
+    failing_http = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _r: httpx.Response(500, json={"error": "crash"}))
     )
-    failing_client = TestClient(failing_app)
-    resp = failing_client.post("/api/v1/plan", json={"latitude": 28.65, "longitude": 77.23})
+    fail_cfg = Settings(gemini_api_key=None, http_max_retries=0)
+    failing_app = create_app(
+        settings=fail_cfg,
+        aqi_client=OpenMeteoClient(fail_cfg, http_client=failing_http),
+    )
+    resp = TestClient(failing_app).post(
+        "/api/v1/plan", json={"latitude": 28.65, "longitude": 77.23}
+    )
     assert resp.status_code == 503
     assert "Traceback" not in resp.text
 
 
 def test_rate_limiter_ignores_spoofed_x_forwarded_for_by_default() -> None:
     """Default TRUSTED_PROXY_COUNT=0 ignores spoofed X-Forwarded-For headers."""
-    settings = Settings(
+    cfg = Settings(
         gemini_api_key=None,
         rate_limit_requests=2,
         rate_limit_window_seconds=60,
         trusted_proxy_count=0,
     )
-    app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
+    app = create_app(settings=cfg, aqi_client=build_mock_aqi_client(cfg))
     client = TestClient(app)
     payload = {"latitude": 28.65, "longitude": 77.23}
 
@@ -216,17 +153,16 @@ def test_rate_limiter_ignores_spoofed_x_forwarded_for_by_default() -> None:
 
 def test_rate_limiter_uses_trusted_proxy_hops_from_right() -> None:
     """With TRUSTED_PROXY_COUNT>0, rate limiter selects the right-side proxy-appended IP."""
-    settings = Settings(
+    cfg = Settings(
         gemini_api_key=None,
         rate_limit_requests=1,
         rate_limit_window_seconds=60,
         trusted_proxy_count=2,
     )
-    app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
+    app = create_app(settings=cfg, aqi_client=build_mock_aqi_client(cfg))
     client = TestClient(app)
     payload = {"latitude": 28.65, "longitude": 77.23}
 
-    # Spoofed left hop changes, but 2nd hop from right (real client 198.51.100.20) stays same.
     first = client.post(
         "/api/v1/plan",
         json=payload,
@@ -255,10 +191,12 @@ def test_rate_limiter_uses_trusted_proxy_hops_from_right() -> None:
 
 
 @pytest.mark.asyncio
-async def test_chunked_request_body_cap_enforces_413_and_allows_valid_stream() -> None:
+async def test_chunked_request_body_cap_enforces_413_and_allows_valid_stream(
+    settings: Settings,
+    fake_aqi_client: OpenMeteoClient,
+) -> None:
     """Chunked requests without Content-Length are capped at 16 KB on actual bytes read."""
-    settings = Settings(gemini_api_key=None)
-    app = create_app(settings=settings, aqi_client=_mock_open_meteo_client(settings))
+    app = create_app(settings=settings, aqi_client=fake_aqi_client)
 
     async def valid_stream() -> AsyncIterator[bytes]:
         yield b'{"latitude":28.65,'
@@ -287,3 +225,32 @@ async def test_chunked_request_body_cap_enforces_413_and_allows_valid_stream() -
         assert big_resp.status_code == 413
         assert big_resp.headers["X-Content-Type-Options"] == "nosniff"
         assert "detail" in big_resp.json()
+
+
+def test_lifespan_creates_and_closes_aqi_client(settings: Settings) -> None:
+    """FastAPI lifespan initializes OpenMeteoClient on startup and closes httpx on shutdown."""
+    app = create_app(settings=settings)
+    with TestClient(app) as client:
+        aqi_client: OpenMeteoClient = app.state.aqi_client
+        assert isinstance(aqi_client, OpenMeteoClient)
+        assert aqi_client.http_client.is_closed is False
+        assert client.get("/health").status_code == 200
+
+    assert aqi_client.http_client.is_closed is True
+
+
+def test_dependency_overrides_customize_settings_and_client(settings: Settings) -> None:
+    """FastAPI dependency_overrides cleanly replace SettingsDep and AqiClientDep."""
+    custom_settings = Settings(gemini_api_key=None, app_version="9.9.9")
+    app = create_app(settings=settings)
+    app.dependency_overrides[get_app_settings] = lambda: custom_settings
+    app.dependency_overrides[get_aqi_client] = lambda: build_mock_aqi_client(custom_settings)
+
+    client = TestClient(app)
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json()["version"] == "9.9.9"
+
+    plan_resp = client.post("/api/v1/plan", json={"city": "Delhi", "language": "en"})
+    assert plan_resp.status_code == 200
+    assert plan_resp.json()["air_quality"]["location_name"] == "Delhi"

@@ -2,37 +2,9 @@
 
 import pytest
 
-from services.constants import RiskLevel
-from services.models import AirQualityData, HourlyPoint, UserProfile
+from services.constants import CookingFuel, HomeType, HouseholdMember, RiskLevel
+from services.models import AirQualityData, UserProfile
 from services.risk_engine import assess_risk, classify_us_aqi, find_outdoor_windows
-
-
-def _sample_air_quality(aqi: float = 180.0, pm25: float = 90.0) -> AirQualityData:
-    """Create deterministic AirQualityData with 24 hourly forecast points."""
-    hourly = [
-        HourlyPoint(
-            time=f"2026-11-27T{hour:02d}:00",
-            hour=hour,
-            us_aqi=float(240 - (hour * 5) if 6 <= hour <= 15 else 220),
-            pm2_5=110.0,
-            pm10=160.0,
-            nitrogen_dioxide=45.0,
-        )
-        for hour in range(24)
-    ]
-    return AirQualityData(
-        location_name="Delhi",
-        country="India",
-        latitude=28.65,
-        longitude=77.23,
-        timezone="Asia/Kolkata",
-        fetched_at_utc="2026-11-27T10:00:00+00:00",
-        current_us_aqi=aqi,
-        current_pm2_5=pm25,
-        current_pm10=140.0,
-        current_no2=40.0,
-        hourly=hourly,
-    )
 
 
 @pytest.mark.parametrize(
@@ -62,11 +34,16 @@ def test_classify_us_aqi_boundaries(aqi: float, expected_level: RiskLevel) -> No
     assert icon
 
 
-def test_sensitive_household_escalates_moderate_rules() -> None:
+def test_sensitive_household_escalates_moderate_rules(
+    sample_air_quality: AirQualityData,
+) -> None:
     """Sensitive groups receive stricter mask and exercise guidance at moderate AQI."""
-    aq = _sample_air_quality(aqi=85.0, pm25=28.0)
+    aq = sample_air_quality.model_copy(update={"current_us_aqi": 85.0, "current_pm2_5": 28.0})
     general = assess_risk(aq, UserProfile(household=[]))
-    sensitive = assess_risk(aq, UserProfile(household=["kids", "asthma"]))
+    sensitive = assess_risk(
+        aq,
+        UserProfile(household=[HouseholdMember.KIDS, HouseholdMember.ASTHMA]),
+    )
 
     assert general.sensitive_household is False
     assert general.mask_rule == "no_mask_needed"
@@ -75,10 +52,11 @@ def test_sensitive_household_escalates_moderate_rules() -> None:
     assert sensitive.exercise_rule == "light_outdoor_watch_symptoms"
 
 
-def test_find_outdoor_windows_selects_lowest_and_peak_daytime_pairs() -> None:
+def test_find_outdoor_windows_selects_lowest_and_peak_daytime_pairs(
+    sample_air_quality: AirQualityData,
+) -> None:
     """Best outdoor window picks lowest 2h daytime average; worst picks highest peak."""
-    aq = _sample_air_quality()
-    best, worst = find_outdoor_windows(aq.hourly, fallback_aqi=180.0)
+    best, worst = find_outdoor_windows(sample_air_quality.hourly, fallback_aqi=180.0)
 
     assert best.start_hour == 14
     assert best.end_hour == 16
@@ -94,15 +72,18 @@ def test_find_outdoor_windows_empty_hourly_fallback() -> None:
     assert worst.peak_aqi == 210.0
 
 
-def test_assess_risk_profile_tailoring() -> None:
+def test_assess_risk_profile_tailoring(
+    sample_air_quality: AirQualityData,
+    sample_profile: UserProfile,
+) -> None:
     """Purifier, home type, commute, and cooking fuel shape deterministic rules."""
-    aq = _sample_air_quality(aqi=260.0, pm25=165.0)
-    profile = UserProfile(
-        household=["elderly"],
-        commute_mode="car",
-        cooking_fuel="biomass_wood",
-        has_air_purifier=True,
-        home_type="older_drafty",
+    aq = sample_air_quality.model_copy(update={"current_us_aqi": 260.0, "current_pm2_5": 165.0})
+    profile = sample_profile.model_copy(
+        update={
+            "household": [HouseholdMember.ELDERLY],
+            "cooking_fuel": CookingFuel.BIOMASS_WOOD,
+            "home_type": HomeType.OLDER_DRAFTY,
+        }
     )
     risk = assess_risk(aq, profile)
 

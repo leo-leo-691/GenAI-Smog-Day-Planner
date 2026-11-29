@@ -3,7 +3,10 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
+import pydantic
 import pytest
+from google.genai import errors as genai_errors
 
 from core.config import Settings
 from services.advice_generator import _get_client, build_fallback_advice, generate_advice
@@ -13,61 +16,41 @@ from services.models import AdviceItem, AdvicePlanLLM, AirQualityData, UserProfi
 from services.risk_engine import assess_risk
 
 
-def _context() -> tuple[AirQualityData, UserProfile]:
-    aq = AirQualityData(
-        location_name="Delhi",
-        country="India",
-        latitude=28.65,
-        longitude=77.23,
-        timezone="Asia/Kolkata",
-        fetched_at_utc="2026-11-27T10:00:00+00:00",
-        current_us_aqi=220.0,
-        current_pm2_5=130.0,
-        current_pm10=200.0,
-        current_no2=48.0,
-        hourly=[],
-    )
-    profile = UserProfile(
-        household=["kids"],
-        commute_mode="car",
-        cooking_fuel="lpg",
-        has_air_purifier=True,
-        home_type="apartment_sealed",
-        language="en",
-        routine_note="Morning school run at 8am",
-    )
-    return aq, profile
-
-
 @pytest.mark.asyncio
-async def test_generate_advice_fallback_without_key_en_and_hi() -> None:
+async def test_generate_advice_fallback_without_key_en_and_hi(
+    settings: Settings,
+    sample_air_quality: AirQualityData,
+    sample_profile: UserProfile,
+) -> None:
     """Missing GEMINI_API_KEY triggers deterministic fallback in both English and Hindi."""
-    aq, profile = _context()
-    risk = assess_risk(aq, profile)
-    impacts = calculate_impacts(profile, risk)
+    aq = sample_air_quality.model_copy(update={"current_us_aqi": 220.0, "current_pm2_5": 130.0})
+    risk = assess_risk(aq, sample_profile)
+    impacts = calculate_impacts(sample_profile, risk)
 
-    plan_en = await generate_advice(Settings(gemini_api_key=None), aq, profile, risk, impacts)
-    assert plan_en.source == "deterministic_fallback"
-    assert plan_en.language == "en"
+    plan_en = await generate_advice(settings, aq, sample_profile, risk, impacts)
+    assert plan_en.source == AdviceSource.DETERMINISTIC_FALLBACK
+    assert plan_en.language == Language.EN
     assert len(plan_en.day_plan) == 2
     assert len(plan_en.indoor_hacks) == 2
     assert len(plan_en.low_emission_swaps) == 2
 
-    hi_profile = profile.model_copy(update={"language": "hi"})
-    plan_hi = await generate_advice(Settings(gemini_api_key=None), aq, hi_profile, risk, impacts)
-    assert plan_hi.source == "deterministic_fallback"
-    assert plan_hi.language == "hi"
+    hi_profile = sample_profile.model_copy(update={"language": Language.HI})
+    plan_hi = await generate_advice(settings, aq, hi_profile, risk, impacts)
+    assert plan_hi.source == AdviceSource.DETERMINISTIC_FALLBACK
+    assert plan_hi.language == Language.HI
     assert "AQI" in plan_hi.summary
 
 
 @pytest.mark.asyncio
 async def test_generate_advice_uses_gemini_structured_output(
     monkeypatch: pytest.MonkeyPatch,
+    sample_air_quality: AirQualityData,
+    sample_profile: UserProfile,
 ) -> None:
     """Valid Gemini structured JSON is parsed, sanitized, and isolated from system prompt."""
-    aq, profile = _context()
-    risk = assess_risk(aq, profile)
-    impacts = calculate_impacts(profile, risk)
+    aq = sample_air_quality.model_copy(update={"current_us_aqi": 220.0, "current_pm2_5": 130.0})
+    risk = assess_risk(aq, sample_profile)
+    impacts = calculate_impacts(sample_profile, risk)
 
     llm_payload = AdvicePlanLLM(
         summary="Delhi AQI is 220 (Very Unhealthy). Keep kids indoors today.",
@@ -126,11 +109,11 @@ async def test_generate_advice_uses_gemini_structured_output(
     _get_client.cache_clear()
     monkeypatch.setattr("services.advice_generator.genai.Client", lambda api_key: mock_client)
 
-    settings = Settings(gemini_api_key="test-fake-key-value")
-    plan = await generate_advice(settings, aq, profile, risk, impacts)
+    keyed_settings = Settings(gemini_api_key="test-fake-key-value")
+    plan = await generate_advice(keyed_settings, aq, sample_profile, risk, impacts)
 
-    assert plan.source == "gemini"
-    assert plan.language == "en"
+    assert plan.source == AdviceSource.GEMINI
+    assert plan.language == Language.EN
     config = captured_kwargs["config"]
     system_instruction = getattr(config, "system_instruction", "")
     assert "Morning school run at 8am" not in system_instruction
@@ -156,13 +139,14 @@ def test_get_client_caches_instance(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_generate_advice_falls_back_on_invalid_json_or_error(
+async def test_generate_advice_falls_back_on_invalid_json(
     monkeypatch: pytest.MonkeyPatch,
+    sample_air_quality: AirQualityData,
+    sample_profile: UserProfile,
 ) -> None:
-    """Malformed Gemini output or runtime failure safely triggers fallback."""
-    aq, profile = _context()
-    risk = assess_risk(aq, profile)
-    impacts = calculate_impacts(profile, risk)
+    """Malformed JSON output triggers deterministic fallback safely."""
+    risk = assess_risk(sample_air_quality, sample_profile)
+    impacts = calculate_impacts(sample_profile, risk)
 
     mock_client = MagicMock()
     mock_client.aio.models.generate_content = AsyncMock(
@@ -171,31 +155,71 @@ async def test_generate_advice_falls_back_on_invalid_json_or_error(
     _get_client.cache_clear()
     monkeypatch.setattr("services.advice_generator.genai.Client", lambda api_key: mock_client)
 
-    settings = Settings(gemini_api_key="test-fake-key-value")
-    plan = await generate_advice(settings, aq, profile, risk, impacts)
-    assert plan.source == "deterministic_fallback"
-    assert len(plan.day_plan) == 2
-
-    mock_client.aio.models.generate_content = AsyncMock(side_effect=RuntimeError("network down"))
-    plan_err = await generate_advice(settings, aq, profile, risk, impacts)
-    assert plan_err.source == AdviceSource.DETERMINISTIC_FALLBACK
-
-
-@pytest.mark.parametrize("lang", [Language.EN, Language.HI])
-def test_fallback_advice_consistent_structure_across_languages(lang: Language) -> None:
-    """English and Hindi fallbacks produce identical section counts and impact badges."""
-    aq, base_profile = _context()
-    profile = base_profile.model_copy(update={"language": lang})
-    risk = assess_risk(aq, profile)
-    impacts = calculate_impacts(profile, risk)
-
-    plan_en = build_fallback_advice(
-        aq.location_name,
-        base_profile.model_copy(update={"language": Language.EN}),
+    plan = await generate_advice(
+        Settings(gemini_api_key="test-fake-key-value"),
+        sample_air_quality,
+        sample_profile,
         risk,
         impacts,
     )
-    plan_target = build_fallback_advice(aq.location_name, profile, risk, impacts)
+    assert plan.source == AdviceSource.DETERMINISTIC_FALLBACK
+    assert len(plan.day_plan) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "exc",
+    [
+        genai_errors.APIError(503, {"error": {"message": "unavailable"}}),
+        TimeoutError("gemini timeout"),
+        pydantic.ValidationError.from_exception_data("AdvicePlanLLM", []),
+        ValueError("invalid JSON value"),
+        httpx.HTTPError("connection aborted"),
+    ],
+)
+async def test_generate_advice_handles_narrowed_exceptions(
+    exc: Exception,
+    monkeypatch: pytest.MonkeyPatch,
+    sample_air_quality: AirQualityData,
+    sample_profile: UserProfile,
+) -> None:
+    """Each narrowed failure exception produces source == deterministic_fallback."""
+    risk = assess_risk(sample_air_quality, sample_profile)
+    impacts = calculate_impacts(sample_profile, risk)
+
+    mock_client = MagicMock()
+    mock_client.aio.models.generate_content = AsyncMock(side_effect=exc)
+    _get_client.cache_clear()
+    monkeypatch.setattr("services.advice_generator.genai.Client", lambda api_key: mock_client)
+
+    plan = await generate_advice(
+        Settings(gemini_api_key="test-fake-key-value"),
+        sample_air_quality,
+        sample_profile,
+        risk,
+        impacts,
+    )
+    assert plan.source == AdviceSource.DETERMINISTIC_FALLBACK
+
+
+@pytest.mark.parametrize("lang", [Language.EN, Language.HI])
+def test_fallback_advice_consistent_structure_across_languages(
+    lang: Language,
+    sample_air_quality: AirQualityData,
+    sample_profile: UserProfile,
+) -> None:
+    """English and Hindi fallbacks produce identical section counts and impact badges."""
+    profile = sample_profile.model_copy(update={"language": lang})
+    risk = assess_risk(sample_air_quality, profile)
+    impacts = calculate_impacts(profile, risk)
+
+    plan_en = build_fallback_advice(
+        sample_air_quality.location_name,
+        sample_profile.model_copy(update={"language": Language.EN}),
+        risk,
+        impacts,
+    )
+    plan_target = build_fallback_advice(sample_air_quality.location_name, profile, risk, impacts)
 
     assert plan_target.language == lang
     assert plan_target.source == AdviceSource.DETERMINISTIC_FALLBACK

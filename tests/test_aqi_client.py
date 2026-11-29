@@ -31,11 +31,11 @@ def test_ttl_cache_eviction_and_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_resolve_city_and_cache_hit() -> None:
+async def test_resolve_city_and_cache_hit(settings: Settings) -> None:
     """Geocoding resolves city and serves repeat lookups from cache."""
     calls = 0
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx.Request) -> httpx.Response:
         nonlocal calls
         calls += 1
         return httpx.Response(
@@ -55,7 +55,7 @@ async def test_resolve_city_and_cache_hit() -> None:
 
     transport = httpx.MockTransport(handler)
     async with httpx.AsyncClient(transport=transport) as http_client:
-        client = OpenMeteoClient(Settings(), http_client=http_client)
+        client = OpenMeteoClient(settings, http_client=http_client)
         loc1 = await client.resolve_city("New Delhi")
         loc2 = await client.resolve_city("new delhi")
 
@@ -65,17 +65,17 @@ async def test_resolve_city_and_cache_hit() -> None:
 
 
 @pytest.mark.asyncio
-async def test_resolve_city_not_found() -> None:
+async def test_resolve_city_not_found(settings: Settings) -> None:
     """Missing geocoding results raise LocationNotFoundError."""
     transport = httpx.MockTransport(lambda _req: httpx.Response(200, json={"results": []}))
     async with httpx.AsyncClient(transport=transport) as http_client:
-        client = OpenMeteoClient(Settings(), http_client=http_client)
+        client = OpenMeteoClient(settings, http_client=http_client)
         with pytest.raises(LocationNotFoundError):
             await client.resolve_city("AtlantisUnknownCity")
 
 
 @pytest.mark.asyncio
-async def test_fetch_air_quality_retries_and_caches() -> None:
+async def test_fetch_air_quality_retries_and_caches(settings: Settings) -> None:
     """Air quality fetch retries transient 503, slices 24h points, and caches."""
     attempts = 0
     hourly_times = [f"2026-11-27T{h:02d}:00" for h in range(24)] + [
@@ -107,8 +107,9 @@ async def test_fetch_air_quality_retries_and_caches() -> None:
         return httpx.Response(200, content=json.dumps(payload).encode("utf-8"))
 
     transport = httpx.MockTransport(handler)
+    retry_cfg = settings.model_copy(update={"http_max_retries": 2})
     async with httpx.AsyncClient(transport=transport) as http_client:
-        client = OpenMeteoClient(Settings(http_max_retries=2), http_client=http_client)
+        client = OpenMeteoClient(retry_cfg, http_client=http_client)
         first = await client.fetch_air_quality(28.6139, 77.209, "Delhi", "India")
         second = await client.fetch_air_quality(28.6141, 77.2091, "Delhi", "India")
 
@@ -121,10 +122,11 @@ async def test_fetch_air_quality_retries_and_caches() -> None:
 
 
 @pytest.mark.asyncio
-async def test_fetch_air_quality_exhausts_retries() -> None:
+async def test_fetch_air_quality_exhausts_retries(settings: Settings) -> None:
     """Persistent upstream failure raises UpstreamServiceError."""
     transport = httpx.MockTransport(lambda _req: httpx.Response(502, json={"error": "bad gateway"}))
+    fail_cfg = settings.model_copy(update={"http_max_retries": 1})
     async with httpx.AsyncClient(transport=transport) as http_client:
-        client = OpenMeteoClient(Settings(http_max_retries=1), http_client=http_client)
+        client = OpenMeteoClient(fail_cfg, http_client=http_client)
         with pytest.raises(UpstreamServiceError):
             await client.fetch_air_quality(28.61, 77.21, "Delhi")
