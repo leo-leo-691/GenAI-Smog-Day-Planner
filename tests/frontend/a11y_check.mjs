@@ -3,6 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
+import * as render from "../../static/js/render.js";
+import * as state from "../../static/js/state.js";
+
 const require = createRequire(import.meta.url);
 const { JSDOM } = require("jsdom");
 const axe = require("axe-core");
@@ -25,8 +28,7 @@ dom.window.eval(axe.source);
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 
-const app = require(path.join(rootDir, "static/app.js"));
-app.resetState();
+state.resetState();
 
 async function runAxeAudit(label) {
   const results = await dom.window.axe.run(dom.window.document.documentElement, {
@@ -51,7 +53,7 @@ async function runAxeAudit(label) {
 
 await runAxeAudit("initial form state");
 
-app.renderPlan({
+render.renderPlan({
   air_quality: {
     location_name: "Delhi",
     country: "India",

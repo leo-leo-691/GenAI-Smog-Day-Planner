@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 
-const require = createRequire(import.meta.url);
+import * as app from "../../static/js/main.js";
+import * as render from "../../static/js/render.js";
+import * as state from "../../static/js/state.js";
 
 function createMockElement(id = "", tagName = "div") {
   const attrs = new Map();
@@ -182,8 +183,7 @@ test("form validation blocks empty city without GPS and focuses city input", asy
     throw new Error("should not be called");
   };
 
-  const app = require("../../static/app.js");
-  app.resetState();
+  state.resetState();
 
   await app.handleSubmit({ preventDefault() {} });
 
@@ -199,10 +199,9 @@ test("form validation blocks empty city without GPS and focuses city input", asy
 
 test("renderPlan displays risk level, non-color badge, advice sections, and Hindi toggle", () => {
   const dom = setupMockDom();
-  const app = require("../../static/app.js");
-  app.resetState();
+  state.resetState();
 
-  app.renderPlan(samplePlan);
+  render.renderPlan(samplePlan);
 
   assert.equal(dom.get("results-section").hidden, false);
   assert.equal(dom.get("risk-banner").getAttribute("data-risk"), "very_unhealthy");
@@ -228,8 +227,7 @@ test("handleSubmit surfaces API error state cleanly and restores button", async 
     json: async () => ({ detail: "City not found." }),
   });
 
-  const app = require("../../static/app.js");
-  app.resetState();
+  state.resetState();
 
   await app.handleSubmit({ preventDefault() {} });
 

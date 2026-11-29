@@ -71,7 +71,7 @@ def test_healthz_and_security_headers() -> None:
         payload = res.json()
         assert payload["status"] == "ok"
         assert payload["service"] == "smog-day-planner"
-        assert payload["version"] == "1.1.0"
+        assert payload["version"] == "1.2.0"
         assert res.headers["X-Content-Type-Options"] == "nosniff"
         assert res.headers["X-Frame-Options"] == "DENY"
         assert "script-src 'self'" in res.headers["Content-Security-Policy"]
@@ -157,7 +157,7 @@ def test_frontend_has_no_inline_scripts_or_styles() -> None:
     assert "<style" not in html.lower()
     assert "onclick=" not in html.lower()
     assert html.lower().count("<script") == 1
-    assert 'src="/static/app.js"' in html
+    assert 'src="/static/js/main.js"' in html
     assert 'aria-live="polite"' in html
     assert 'class="skip-link"' in html
 
@@ -287,4 +287,3 @@ async def test_chunked_request_body_cap_enforces_413_and_allows_valid_stream() -
         assert big_resp.status_code == 413
         assert big_resp.headers["X-Content-Type-Options"] == "nosniff"
         assert "detail" in big_resp.json()
-
