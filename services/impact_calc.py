@@ -1,5 +1,13 @@
 """Deterministic health and emissions impact calculator using documented constants."""
 
+from services.constants import (
+    GAS_FUELS,
+    SENSITIVE_AQI_THRESHOLD,
+    SOLID_FUELS,
+    UNHEALTHY_SENSITIVE_AQI_THRESHOLD,
+    AdviceSection,
+    CommuteMode,
+)
 from services.models import ImpactEstimate, RiskAssessment, UserProfile
 
 # Source: NIOSH 42 CFR Part 84 (minimum 95% filtration of 0.3 um test aerosols)
@@ -28,6 +36,7 @@ DEFRA_METRO_RAIL_CO2E_G_PER_PKM = 29.0
 
 # Documented modeling assumption for daily urban round-trip commute
 ASSUMED_DAILY_ROUND_TRIP_KM = 10.0
+_GRAMS_PER_KG = 1000.0
 
 # Source: CCAC / Clean Cooking Alliance (~10% LPG combustion PM2.5; ~90% frying/oil)
 CCAC_LPG_COMBUSTION_PM25_SHARE_PCT = 10.0
@@ -38,28 +47,29 @@ CCAC_BIOMASS_VS_LPG_PM25_MIN_FACTOR = 50
 
 def _build_commute_impact(profile: UserProfile) -> ImpactEstimate:
     """Calculate daily CO2e savings from low-emission transport choices."""
-    if profile.commute_mode == "car":
+    mode = profile.commute_mode
+    if mode == CommuteMode.CAR:
         saved_g = (
             DEFRA_PETROL_CAR_CO2_G_PER_KM - DEFRA_METRO_RAIL_CO2E_G_PER_PKM
         ) * ASSUMED_DAILY_ROUND_TRIP_KM
-        value = f"~{saved_g / 1000:.2f} kg CO2e/day avoided (10 km car -> metro)"
-    elif profile.commute_mode == "two_wheeler":
+        value = f"~{saved_g / _GRAMS_PER_KG:.2f} kg CO2e/day avoided (10 km car -> metro)"
+    elif mode == CommuteMode.TWO_WHEELER:
         saved_g = (
             DEFRA_LOCAL_BUS_CO2E_G_PER_PKM - DEFRA_METRO_RAIL_CO2E_G_PER_PKM
         ) * ASSUMED_DAILY_ROUND_TRIP_KM
-        value = f"~{saved_g / 1000:.2f} kg CO2e/day avoided + lower traffic PM2.5 intake"
-    elif profile.commute_mode == "bus_metro":
+        value = f"~{saved_g / _GRAMS_PER_KG:.2f} kg CO2e/day avoided + lower traffic PM2.5 intake"
+    elif mode == CommuteMode.BUS_METRO:
         saved_g = (
             DEFRA_PETROL_CAR_CO2_G_PER_KM - DEFRA_METRO_RAIL_CO2E_G_PER_PKM
         ) * ASSUMED_DAILY_ROUND_TRIP_KM
-        value = f"~{saved_g / 1000:.2f} kg CO2e/day already saved vs petrol car"
+        value = f"~{saved_g / _GRAMS_PER_KG:.2f} kg CO2e/day already saved vs petrol car"
     else:
         saved_g = DEFRA_PETROL_CAR_CO2_G_PER_KM * ASSUMED_DAILY_ROUND_TRIP_KM
-        value = f"~{saved_g / 1000:.2f} kg CO2e/day tailpipe emissions avoided vs car"
+        value = f"~{saved_g / _GRAMS_PER_KG:.2f} kg CO2e/day tailpipe emissions avoided vs car"
 
     return ImpactEstimate(
         id="commute_swap",
-        section="low_emission_swaps",
+        section=AdviceSection.LOW_EMISSION_SWAPS,
         metric_label="Transport CO2e impact",
         value_text=value,
         source_citation=(
@@ -71,12 +81,12 @@ def _build_commute_impact(profile: UserProfile) -> ImpactEstimate:
 
 def _build_cooking_impact(profile: UserProfile) -> ImpactEstimate:
     """Calculate indoor PM2.5 impact of cleaner cooking fuel and ventilation."""
-    if profile.cooking_fuel in ("biomass_wood", "kerosene"):
+    if profile.cooking_fuel in SOLID_FUELS:
         value = (
             f"{CCAC_BIOMASS_VS_LPG_PM25_MIN_FACTOR}x+ lower stove PM2.5/MJ "
             "switching to LPG/induction"
         )
-    elif profile.cooking_fuel in ("lpg", "png"):
+    elif profile.cooking_fuel in GAS_FUELS:
         value = (
             f"Eliminates {CCAC_LPG_COMBUSTION_PM25_SHARE_PCT:.0f}% gas PM2.5 + "
             "90% oil fume capture with exhaust"
@@ -86,65 +96,69 @@ def _build_cooking_impact(profile: UserProfile) -> ImpactEstimate:
 
     return ImpactEstimate(
         id="cooking_swap",
-        section="low_emission_swaps",
+        section=AdviceSection.LOW_EMISSION_SWAPS,
         metric_label="Kitchen PM2.5 reduction",
         value_text=value,
         source_citation="CCAC / Clean Cooking Alliance fuel PM2.5 evaluations",
     )
 
 
-def calculate_impacts(profile: UserProfile, risk: RiskAssessment) -> list[ImpactEstimate]:
-    """Compute documented health and emission impacts tailored to profile and live AQI."""
-    raw_drop = risk.worst_outdoor_window.peak_aqi - risk.best_outdoor_window.avg_aqi
-    aqi_drop = max(0.0, round(raw_drop, 1))
+def _build_exposure_impacts(profile: UserProfile, risk: RiskAssessment) -> list[ImpactEstimate]:
+    """Compute outdoor timing, mask filtration, and indoor purifier exposure impacts."""
+    aqi_drop = max(
+        0.0, round(risk.worst_outdoor_window.peak_aqi - risk.best_outdoor_window.avg_aqi, 1)
+    )
     window_text = (
         f"-{aqi_drop:.0f} AQI points vs peak hour ({risk.pm2_5:.1f} vs "
         f"{WHO_PM25_24H_GUIDELINE_UG_M3:.0f} ug/m3 WHO 24h target)"
     )
-
-    if risk.aqi > 100 or (risk.sensitive_household and risk.aqi > 50):
-        mask_text = (
-            f"{NIOSH_N95_FIELD_REDUCTION_PCT:.0f}% conservative exposure drop "
-            f"({NIOSH_N95_FILTRATION_PCT:.0f}% filter rating)"
-        )
-    else:
-        mask_text = (
-            f"Optional today; N95 blocks {NIOSH_N95_FILTRATION_PCT:.0f}% of >=0.3 um particles"
-        )
-
-    if profile.has_air_purifier:
-        indoor_text = (
-            f"~{EPA_HEPA_INDOOR_PM25_REDUCTION_PCT:.0f}%+ indoor PM2.5 drop "
-            f"({EPA_HEPA_FILTER_EFFICIENCY_PCT:.2f}% HEPA media)"
-        )
-    else:
-        indoor_text = (
+    needs_mask = risk.aqi > UNHEALTHY_SENSITIVE_AQI_THRESHOLD or (
+        risk.sensitive_household and risk.aqi > SENSITIVE_AQI_THRESHOLD
+    )
+    mask_text = (
+        f"{NIOSH_N95_FIELD_REDUCTION_PCT:.0f}% conservative exposure drop "
+        f"({NIOSH_N95_FILTRATION_PCT:.0f}% filter rating)"
+        if needs_mask
+        else f"Optional today; N95 blocks {NIOSH_N95_FILTRATION_PCT:.0f}% of >=0.3 um particles"
+    )
+    indoor_text = (
+        f"~{EPA_HEPA_INDOOR_PM25_REDUCTION_PCT:.0f}%+ indoor PM2.5 drop "
+        f"({EPA_HEPA_FILTER_EFFICIENCY_PCT:.2f}% HEPA media)"
+        if profile.has_air_purifier
+        else (
             f"Timed sealing + wet mopping; HEPA adds ~{EPA_HEPA_INDOOR_PM25_REDUCTION_PCT:.0f}% "
             "indoor PM2.5 drop"
         )
-
+    )
     return [
         ImpactEstimate(
             id="window_timing",
-            section="day_plan",
+            section=AdviceSection.DAY_PLAN,
             metric_label="Peak avoidance",
             value_text=window_text,
             source_citation="Open-Meteo live forecast & WHO 2021 AQG (15 ug/m3 24h PM2.5)",
         ),
         ImpactEstimate(
             id="mask_protection",
-            section="day_plan",
+            section=AdviceSection.DAY_PLAN,
             metric_label="Mask filtration",
             value_text=mask_text,
             source_citation="NIOSH 42 CFR Part 84 N95 standard (95% at 0.3 um)",
         ),
         ImpactEstimate(
             id="indoor_air",
-            section="indoor_hacks",
+            section=AdviceSection.INDOOR_HACKS,
             metric_label="Indoor PM2.5 control",
             value_text=indoor_text,
             source_citation="US DOE/EPA True HEPA standard (99.97% at 0.3 um)",
         ),
+    ]
+
+
+def calculate_impacts(profile: UserProfile, risk: RiskAssessment) -> list[ImpactEstimate]:
+    """Compute documented health and emission impacts tailored to profile and live AQI."""
+    return [
+        *_build_exposure_impacts(profile, risk),
         _build_commute_impact(profile),
         _build_cooking_impact(profile),
     ]

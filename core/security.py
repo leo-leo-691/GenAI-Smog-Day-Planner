@@ -3,6 +3,7 @@
 import json
 import re
 
+MIN_CITY_LENGTH = 2
 MAX_CITY_LENGTH = 80
 MAX_NOTE_LENGTH = 140
 
@@ -32,7 +33,7 @@ def sanitize_city(raw_city: str) -> str:
     """Validate and normalize a city query against allow-lists and injection rules."""
     cleaned = _CONTROL_CHARS_RE.sub("", raw_city).strip()
     cleaned = _MULTI_SPACE_RE.sub(" ", cleaned)
-    if len(cleaned) < 2 or len(cleaned) > MAX_CITY_LENGTH:
+    if len(cleaned) < MIN_CITY_LENGTH or len(cleaned) > MAX_CITY_LENGTH:
         raise ValueError("City name must be between 2 and 80 characters.")
     if _contains_injection(cleaned):
         raise ValueError("City name contains disallowed instruction text.")

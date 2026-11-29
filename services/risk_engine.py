@@ -1,37 +1,115 @@
 """Deterministic air quality risk engine and rule generator."""
 
-from services.models import (
-    AirQualityData,
-    HourlyPoint,
-    OutdoorWindow,
-    RiskAssessment,
+from services.constants import (
+    DAYTIME_END_HOUR,
+    DAYTIME_START_HOUR,
+    DEFAULT_BEST_WINDOW_END,
+    DEFAULT_BEST_WINDOW_START,
+    DEFAULT_WORST_WINDOW_END,
+    DEFAULT_WORST_WINDOW_START,
+    DRAFTY_HOME_TYPES,
+    HIGH_SMOG_RISK_LEVELS,
+    HOURS_PER_DAY,
+    OUTDOOR_WINDOW_HOURS,
+    CommuteMode,
+    CookingFuel,
     RiskLevel,
-    UserProfile,
 )
+from services.models import AirQualityData, HourlyPoint, OutdoorWindow, RiskAssessment, UserProfile
 
 # Source: WHO Global Air Quality Guidelines (September 2021), 24-hour mean PM2.5 target
 WHO_PM25_24H_GUIDELINE_UG_M3 = 15.0
 
 # Source: US EPA Air Quality Index (AQI) Technical Assistance Document / 2024 PM2.5 NAAQS rule
 _AQI_BANDS: tuple[tuple[float, RiskLevel, str, str, str], ...] = (
-    (50.0, "good", "Good", "अच्छा", "shield-check"),
-    (100.0, "moderate", "Moderate", "मध्यम", "cloud-sun"),
+    (50.0, RiskLevel.GOOD, "Good", "अच्छा", "shield-check"),
+    (100.0, RiskLevel.MODERATE, "Moderate", "मध्यम", "cloud-sun"),
     (
         150.0,
-        "unhealthy_sensitive",
+        RiskLevel.UNHEALTHY_SENSITIVE,
         "Unhealthy for Sensitive Groups",
         "संवेदनशील समूहों के लिए अस्वस्थ",
         "alert-triangle",
     ),
-    (200.0, "unhealthy", "Unhealthy", "अस्वस्थ", "alert-octagon"),
-    (300.0, "very_unhealthy", "Very Unhealthy", "बहुत अस्वस्थ", "skull"),
+    (200.0, RiskLevel.UNHEALTHY, "Unhealthy", "अस्वस्थ", "alert-octagon"),
+    (300.0, RiskLevel.VERY_UNHEALTHY, "Very Unhealthy", "बहुत अस्वस्थ", "skull"),
 )
 _HAZARDOUS_META: tuple[RiskLevel, str, str, str] = (
-    "hazardous",
+    RiskLevel.HAZARDOUS,
     "Hazardous",
     "खतरनाक",
     "ban",
 )
+
+_STANDARD_RULES: dict[RiskLevel, tuple[str, str, str, str]] = {
+    RiskLevel.GOOD: (
+        "no_mask_needed",
+        "normal_outdoor_activity",
+        "full_outdoor_exercise",
+        "normal_school_recess",
+    ),
+    RiskLevel.MODERATE: (
+        "no_mask_needed",
+        "prefer_best_window_for_sensitive",
+        "normal_outdoor_exercise",
+        "normal_recess_watch_asthma",
+    ),
+    RiskLevel.UNHEALTHY_SENSITIVE: (
+        "n95_for_long_outdoors",
+        "limit_prolonged_outdoor_time",
+        "move_vigorous_exercise_indoors",
+        "indoor_pe_for_sensitive_kids",
+    ),
+    RiskLevel.UNHEALTHY: (
+        "n95_ffp2_all_outdoors",
+        "essential_errands_in_best_window_only",
+        "indoor_exercise_only",
+        "cancel_outdoor_recess_and_sports",
+    ),
+    RiskLevel.VERY_UNHEALTHY: (
+        "n95_ffp2_strict_fit_required",
+        "avoid_non_essential_outdoor_exit",
+        "rest_or_gentle_indoor_stretching",
+        "keep_children_indoors_mask_commute",
+    ),
+    RiskLevel.HAZARDOUS: (
+        "n95_ffp2_emergency_exit_only",
+        "stay_indoors_all_day",
+        "no_strenuous_exertion",
+        "indoor_schooling_avoid_morning_commute",
+    ),
+}
+
+_SENSITIVE_OVERRIDES: dict[RiskLevel, tuple[str, str, str, str]] = {
+    RiskLevel.MODERATE: (
+        "optional_n95_for_sensitive",
+        "prefer_best_window_for_sensitive",
+        "light_outdoor_watch_symptoms",
+        "normal_recess_watch_asthma",
+    ),
+    RiskLevel.UNHEALTHY_SENSITIVE: (
+        "n95_required_for_sensitive_recommended_all",
+        "limit_prolonged_outdoor_time",
+        "move_vigorous_exercise_indoors",
+        "indoor_pe_for_sensitive_kids",
+    ),
+}
+
+_COMMUTE_RULE_MAP: dict[CommuteMode, str] = {
+    CommuteMode.CAR: "switch_to_metro_bus_or_carpool_recirculate_ac",
+    CommuteMode.TWO_WHEELER: "wear_n95_under_helmet_avoid_peak_traffic_or_metro",
+    CommuteMode.BUS_METRO: "keep_metro_bus_wear_n95_during_walk_segment",
+    CommuteMode.WALK_CYCLE: "shift_to_transit_on_high_aqi_or_n95_best_window",
+    CommuteMode.WFH: "maintain_wfh_zero_commute_exposure",
+}
+
+_COOKING_RULE_MAP: dict[CookingFuel, str] = {
+    CookingFuel.BIOMASS_WOOD: "urgent_swap_to_lpg_or_electric_induction",
+    CookingFuel.KEROSENE: "urgent_swap_to_lpg_or_electric_induction",
+    CookingFuel.LPG: "use_exhaust_hood_lid_consider_induction",
+    CookingFuel.PNG: "use_exhaust_hood_lid_consider_induction",
+    CookingFuel.ELECTRIC_INDUCTION: "keep_induction_use_exhaust_for_frying_oil",
+}
 
 
 def classify_us_aqi(aqi: float) -> tuple[RiskLevel, str, str, str]:
@@ -47,58 +125,50 @@ def _format_window_label(start_hour: int, end_hour: int) -> str:
     return f"{start_hour:02d}:00-{end_hour:02d}:00"
 
 
+def _build_window(pair: tuple[HourlyPoint, HourlyPoint]) -> OutdoorWindow:
+    """Create an OutdoorWindow from two consecutive hourly forecast points."""
+    end_hour = (pair[1].hour + 1) % HOURS_PER_DAY
+    return OutdoorWindow(
+        start_hour=pair[0].hour,
+        end_hour=end_hour,
+        label=_format_window_label(pair[0].hour, end_hour),
+        avg_aqi=round((pair[0].us_aqi + pair[1].us_aqi) / OUTDOOR_WINDOW_HOURS, 1),
+        peak_aqi=round(max(pair[0].us_aqi, pair[1].us_aqi), 1),
+    )
+
+
 def find_outdoor_windows(
     hourly: list[HourlyPoint],
     fallback_aqi: float,
 ) -> tuple[OutdoorWindow, OutdoorWindow]:
     """Deterministically find best and worst 2-hour daytime windows from forecast."""
-    daytime = [point for point in hourly if 6 <= point.hour <= 20]
-    candidates = daytime if len(daytime) >= 2 else hourly
+    daytime = [pt for pt in hourly if DAYTIME_START_HOUR <= pt.hour <= DAYTIME_END_HOUR]
+    candidates = daytime if len(daytime) >= OUTDOOR_WINDOW_HOURS else hourly
 
-    if len(candidates) < 2:
+    if len(candidates) < OUTDOOR_WINDOW_HOURS:
         single_aqi = round(candidates[0].us_aqi if candidates else fallback_aqi, 1)
         default_best = OutdoorWindow(
-            start_hour=13,
-            end_hour=15,
-            label=_format_window_label(13, 15),
+            start_hour=DEFAULT_BEST_WINDOW_START,
+            end_hour=DEFAULT_BEST_WINDOW_END,
+            label=_format_window_label(DEFAULT_BEST_WINDOW_START, DEFAULT_BEST_WINDOW_END),
             avg_aqi=single_aqi,
             peak_aqi=single_aqi,
         )
         default_worst = OutdoorWindow(
-            start_hour=7,
-            end_hour=9,
-            label=_format_window_label(7, 9),
+            start_hour=DEFAULT_WORST_WINDOW_START,
+            end_hour=DEFAULT_WORST_WINDOW_END,
+            label=_format_window_label(DEFAULT_WORST_WINDOW_START, DEFAULT_WORST_WINDOW_END),
             avg_aqi=single_aqi,
             peak_aqi=single_aqi,
         )
         return default_best, default_worst
 
+    pairs = [(candidates[i], candidates[i + 1]) for i in range(len(candidates) - 1)]
     best_pair = min(
-        ((candidates[i], candidates[i + 1]) for i in range(len(candidates) - 1)),
-        key=lambda pair: (pair[0].us_aqi + pair[1].us_aqi) / 2.0,
+        pairs, key=lambda pair: (pair[0].us_aqi + pair[1].us_aqi) / OUTDOOR_WINDOW_HOURS
     )
-    worst_pair = max(
-        ((candidates[i], candidates[i + 1]) for i in range(len(candidates) - 1)),
-        key=lambda pair: max(pair[0].us_aqi, pair[1].us_aqi),
-    )
-
-    best_end = (best_pair[1].hour + 1) % 24
-    worst_end = (worst_pair[1].hour + 1) % 24
-    best_window = OutdoorWindow(
-        start_hour=best_pair[0].hour,
-        end_hour=best_end,
-        label=_format_window_label(best_pair[0].hour, best_end),
-        avg_aqi=round((best_pair[0].us_aqi + best_pair[1].us_aqi) / 2.0, 1),
-        peak_aqi=round(max(best_pair[0].us_aqi, best_pair[1].us_aqi), 1),
-    )
-    worst_window = OutdoorWindow(
-        start_hour=worst_pair[0].hour,
-        end_hour=worst_end,
-        label=_format_window_label(worst_pair[0].hour, worst_end),
-        avg_aqi=round((worst_pair[0].us_aqi + worst_pair[1].us_aqi) / 2.0, 1),
-        peak_aqi=round(max(worst_pair[0].us_aqi, worst_pair[1].us_aqi), 1),
-    )
-    return best_window, worst_window
+    worst_pair = max(pairs, key=lambda pair: max(pair[0].us_aqi, pair[1].us_aqi))
+    return _build_window(best_pair), _build_window(worst_pair)
 
 
 def _derive_mask_and_outdoor_rules(
@@ -106,49 +176,9 @@ def _derive_mask_and_outdoor_rules(
     sensitive: bool,
 ) -> tuple[str, str, str, str]:
     """Compute deterministic mask, outdoor, exercise, and school rules."""
-    if risk_level == "good":
-        return (
-            "no_mask_needed",
-            "normal_outdoor_activity",
-            "full_outdoor_exercise",
-            "normal_school_recess",
-        )
-    if risk_level == "moderate":
-        mask = "optional_n95_for_sensitive" if sensitive else "no_mask_needed"
-        exercise = "light_outdoor_watch_symptoms" if sensitive else "normal_outdoor_exercise"
-        return (mask, "prefer_best_window_for_sensitive", exercise, "normal_recess_watch_asthma")
-    if risk_level == "unhealthy_sensitive":
-        mask = (
-            "n95_required_for_sensitive_recommended_all"
-            if sensitive
-            else "n95_for_long_outdoors"
-        )
-        return (
-            mask,
-            "limit_prolonged_outdoor_time",
-            "move_vigorous_exercise_indoors",
-            "indoor_pe_for_sensitive_kids",
-        )
-    if risk_level == "unhealthy":
-        return (
-            "n95_ffp2_all_outdoors",
-            "essential_errands_in_best_window_only",
-            "indoor_exercise_only",
-            "cancel_outdoor_recess_and_sports",
-        )
-    if risk_level == "very_unhealthy":
-        return (
-            "n95_ffp2_strict_fit_required",
-            "avoid_non_essential_outdoor_exit",
-            "rest_or_gentle_indoor_stretching",
-            "keep_children_indoors_mask_commute",
-        )
-    return (
-        "n95_ffp2_emergency_exit_only",
-        "stay_indoors_all_day",
-        "no_strenuous_exertion",
-        "indoor_schooling_avoid_morning_commute",
-    )
+    if sensitive and risk_level in _SENSITIVE_OVERRIDES:
+        return _SENSITIVE_OVERRIDES[risk_level]
+    return _STANDARD_RULES[risk_level]
 
 
 def _derive_indoor_and_swap_rules(
@@ -157,10 +187,10 @@ def _derive_indoor_and_swap_rules(
     best_window: OutdoorWindow,
 ) -> tuple[str, str, str, str]:
     """Compute deterministic ventilation, purifier, commute, and cooking rules."""
-    high_smog = risk_level in ("unhealthy", "very_unhealthy", "hazardous")
-    if risk_level == "good":
+    high_smog = risk_level in HIGH_SMOG_RISK_LEVELS
+    if risk_level == RiskLevel.GOOD:
         ventilation = "cross_ventilate_freely"
-    elif high_smog or profile.home_type in ("older_drafty", "ground_floor_roadside"):
+    elif high_smog or profile.home_type in DRAFTY_HOME_TYPES:
         ventilation = f"seal_gaps_brief_vent_only_if_safe_{best_window.label}"
     else:
         ventilation = f"ventilate_only_during_{best_window.label}"
@@ -170,25 +200,11 @@ def _derive_indoor_and_swap_rules(
     else:
         purifier = "wet_mop_seal_drafts_consider_hepa_cadr"
 
-    commute_map = {
-        "car": "switch_to_metro_bus_or_carpool_recirculate_ac",
-        "two_wheeler": "wear_n95_under_helmet_avoid_peak_traffic_or_metro",
-        "bus_metro": "keep_metro_bus_wear_n95_during_walk_segment",
-        "walk_cycle": "shift_to_transit_on_high_aqi_or_n95_best_window",
-        "wfh": "maintain_wfh_zero_commute_exposure",
-    }
-    cooking_map = {
-        "biomass_wood": "urgent_swap_to_lpg_or_electric_induction",
-        "kerosene": "urgent_swap_to_lpg_or_electric_induction",
-        "lpg": "use_exhaust_hood_lid_consider_induction",
-        "png": "use_exhaust_hood_lid_consider_induction",
-        "electric_induction": "keep_induction_use_exhaust_for_frying_oil",
-    }
     return (
         ventilation,
         purifier,
-        commute_map[profile.commute_mode],
-        cooking_map[profile.cooking_fuel],
+        _COMMUTE_RULE_MAP[profile.commute_mode],
+        _COOKING_RULE_MAP[profile.cooking_fuel],
     )
 
 

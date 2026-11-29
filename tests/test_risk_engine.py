@@ -2,7 +2,8 @@
 
 import pytest
 
-from services.models import AirQualityData, HourlyPoint, RiskLevel, UserProfile
+from services.constants import RiskLevel
+from services.models import AirQualityData, HourlyPoint, UserProfile
 from services.risk_engine import assess_risk, classify_us_aqi, find_outdoor_windows
 
 

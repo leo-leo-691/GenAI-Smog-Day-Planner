@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from core.config import Settings
-from services.advice_generator import _get_client, generate_advice
+from services.advice_generator import _get_client, build_fallback_advice, generate_advice
+from services.constants import AdviceSource, Language
 from services.impact_calc import calculate_impacts
 from services.models import AdviceItem, AdvicePlanLLM, AirQualityData, UserProfile
 from services.risk_engine import assess_risk
@@ -177,4 +178,32 @@ async def test_generate_advice_falls_back_on_invalid_json_or_error(
 
     mock_client.aio.models.generate_content = AsyncMock(side_effect=RuntimeError("network down"))
     plan_err = await generate_advice(settings, aq, profile, risk, impacts)
-    assert plan_err.source == "deterministic_fallback"
+    assert plan_err.source == AdviceSource.DETERMINISTIC_FALLBACK
+
+
+@pytest.mark.parametrize("lang", [Language.EN, Language.HI])
+def test_fallback_advice_consistent_structure_across_languages(lang: Language) -> None:
+    """English and Hindi fallbacks produce identical section counts and impact badges."""
+    aq, base_profile = _context()
+    profile = base_profile.model_copy(update={"language": lang})
+    risk = assess_risk(aq, profile)
+    impacts = calculate_impacts(profile, risk)
+
+    plan_en = build_fallback_advice(
+        aq.location_name,
+        base_profile.model_copy(update={"language": Language.EN}),
+        risk,
+        impacts,
+    )
+    plan_target = build_fallback_advice(aq.location_name, profile, risk, impacts)
+
+    assert plan_target.language == lang
+    assert plan_target.source == AdviceSource.DETERMINISTIC_FALLBACK
+    assert len(plan_target.day_plan) == len(plan_en.day_plan) == 2
+    assert len(plan_target.indoor_hacks) == len(plan_en.indoor_hacks) == 2
+    assert len(plan_target.low_emission_swaps) == len(plan_en.low_emission_swaps) == 2
+
+    for section in ("day_plan", "indoor_hacks", "low_emission_swaps"):
+        target_badges = [item.impact_badge for item in getattr(plan_target, section)]
+        en_badges = [item.impact_badge for item in getattr(plan_en, section)]
+        assert target_badges == en_badges

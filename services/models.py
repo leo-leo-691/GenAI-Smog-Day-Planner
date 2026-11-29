@@ -1,45 +1,36 @@
 """Shared Pydantic domain models for Smog-Day Planner."""
 
-from typing import Literal
-
 from pydantic import BaseModel, Field, field_validator
 
 from core.security import sanitize_note
+from services.constants import (
+    AdviceSection,
+    AdviceSource,
+    CommuteMode,
+    CookingFuel,
+    HomeType,
+    HouseholdMember,
+    Language,
+    RiskLevel,
+)
 
-HouseholdFlag = Literal["kids", "elderly", "asthma"]
-CommuteMode = Literal["car", "two_wheeler", "bus_metro", "walk_cycle", "wfh"]
-CookingFuel = Literal["lpg", "electric_induction", "png", "biomass_wood", "kerosene"]
-HomeType = Literal[
-    "apartment_sealed",
-    "older_drafty",
-    "independent_house",
-    "ground_floor_roadside",
-]
-Language = Literal["en", "hi"]
-RiskLevel = Literal[
-    "good",
-    "moderate",
-    "unhealthy_sensitive",
-    "unhealthy",
-    "very_unhealthy",
-    "hazardous",
-]
+HouseholdFlag = HouseholdMember
 
 
 class UserProfile(BaseModel):
     """Validated household and lifestyle profile."""
 
-    household: list[HouseholdFlag] = Field(default_factory=list, max_length=3)
-    commute_mode: CommuteMode = "bus_metro"
-    cooking_fuel: CookingFuel = "lpg"
+    household: list[HouseholdMember] = Field(default_factory=list, max_length=3)
+    commute_mode: CommuteMode = CommuteMode.BUS_METRO
+    cooking_fuel: CookingFuel = CookingFuel.LPG
     has_air_purifier: bool = False
-    home_type: HomeType = "apartment_sealed"
-    language: Language = "en"
+    home_type: HomeType = HomeType.APARTMENT_SEALED
+    language: Language = Language.EN
     routine_note: str = Field(default="", max_length=140)
 
     @field_validator("household")
     @classmethod
-    def deduplicate_household(cls, value: list[HouseholdFlag]) -> list[HouseholdFlag]:
+    def deduplicate_household(cls, value: list[HouseholdMember]) -> list[HouseholdMember]:
         """Deduplicate household flags while preserving order."""
         return list(dict.fromkeys(value))
 
@@ -127,7 +118,7 @@ class ImpactEstimate(BaseModel):
     """Documented quantitative impact metric."""
 
     id: str
-    section: Literal["day_plan", "indoor_hacks", "low_emission_swaps"]
+    section: AdviceSection
     metric_label: str
     value_text: str
     source_citation: str
@@ -155,4 +146,4 @@ class AdvicePlan(AdvicePlanLLM):
     """Final advice response tagged with language and server-verified source."""
 
     language: Language
-    source: Literal["gemini", "deterministic_fallback"]
+    source: AdviceSource

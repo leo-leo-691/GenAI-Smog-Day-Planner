@@ -3,15 +3,17 @@
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from core.security import sanitize_city, sanitize_note
-from services.models import (
-    AdvicePlan,
-    AirQualityData,
+from services.constants import (
     CommuteMode,
     CookingFuel,
     HomeType,
-    HouseholdFlag,
-    ImpactEstimate,
+    HouseholdMember,
     Language,
+)
+from services.models import (
+    AdvicePlan,
+    AirQualityData,
+    ImpactEstimate,
     RiskAssessment,
     UserProfile,
 )
@@ -23,12 +25,12 @@ class PlanRequest(BaseModel):
     city: str | None = Field(default=None, max_length=80)
     latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
-    household: list[HouseholdFlag] = Field(default_factory=list, max_length=3)
-    commute_mode: CommuteMode = "bus_metro"
-    cooking_fuel: CookingFuel = "lpg"
+    household: list[HouseholdMember] = Field(default_factory=list, max_length=3)
+    commute_mode: CommuteMode = CommuteMode.BUS_METRO
+    cooking_fuel: CookingFuel = CookingFuel.LPG
     has_air_purifier: bool = False
-    home_type: HomeType = "apartment_sealed"
-    language: Language = "en"
+    home_type: HomeType = HomeType.APARTMENT_SEALED
+    language: Language = Language.EN
     routine_note: str = Field(default="", max_length=140)
 
     @field_validator("city")
