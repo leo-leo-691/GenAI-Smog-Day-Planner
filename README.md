@@ -7,7 +7,7 @@ A grounded GenAI assistant that helps urban families navigate severe winter smog
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white)
 ![Gemini 3.8 Flash](https://img.shields.io/badge/Gemini-3.8%20Flash-4285F4?logo=googlegemini&logoColor=white)
 ![Cloud Run](https://img.shields.io/badge/Google%20Cloud%20Run-Deployed-4285F4?logo=googlecloud&logoColor=white)
-![Coverage](https://img.shields.io/badge/Coverage-96.19%25-brightgreen)
+![Coverage](https://img.shields.io/badge/Coverage-97.13%25-brightgreen)
 ![WCAG 2.2 AA](https://img.shields.io/badge/WCAG%202.2-AA%20Verified-005A9C)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
@@ -60,10 +60,10 @@ A grounded GenAI assistant that helps urban families navigate severe winter smog
 | **Low-emission daily routines** | Outputs a **Day Plan & Safe Hours** section scheduling errands, school commutes, and exercise inside the lowest-AQI 2-hour window. | [services/risk_engine.py](services/risk_engine.py) |
 | **Indoor air quality hacks** | Outputs **Indoor Air Quality Hacks** tailored to home type (`apartment_sealed`, `older_drafty`, `ground_floor_roadside`) and purifier status. | [services/risk_engine.py](services/risk_engine.py) |
 | **Sustainable alternatives** | Outputs **Low-Emission Swaps** covering transit (`car`/`two_wheeler` to metro/bus) and cooking fuel (`biomass_wood`/`kerosene` to LPG/induction). | [services/impact_calc.py](services/impact_calc.py) |
-| **Tailored to location** | Resolves city names via Open-Meteo Geocoding or accepts browser GPS coordinates (`latitude`/`longitude`). | [api/routes.py](api/routes.py), [static/app.js](static/app.js) |
+| **Tailored to location** | Resolves city names via Open-Meteo Geocoding or accepts browser GPS coordinates (`latitude`/`longitude`). | [services/planner.py](services/planner.py), [static/js/main.js](static/js/main.js) |
 | **Tailored to lifestyle** | Personalizes advice using commute mode, cooking fuel, home type, HEPA purifier ownership, and optional daily routine notes. | [api/schemas.py](api/schemas.py) |
 | **Clearly explaining direct impact** | Every tip includes a **"Why it matters"** explanation and impact badge calculated from cited WHO, NIOSH, EPA, DEFRA, and CCAC constants. | [services/impact_calc.py](services/impact_calc.py) |
-| **English + Hindi accessibility** | Full bilingual UI and advice generation in English (`en`) and Hindi (`hi`, Devanagari script). | [static/app.js](static/app.js), [services/advice_generator.py](services/advice_generator.py) |
+| **English + Hindi accessibility** | Full bilingual UI and advice generation in English (`en`) and Hindi (`hi`, Devanagari script). | [static/js/i18n.js](static/js/i18n.js), [services/i18n.py](services/i18n.py) |
 
 ---
 
@@ -124,18 +124,21 @@ flowchart LR
 | Layer | File | Responsibility |
 | :--- | :--- | :--- |
 | **Entrypoint** | [main.py](main.py) | FastAPI app factory, middleware wiring, static mounting, exception handler |
-| **API** | [api/routes.py](api/routes.py) | `/health`, `/healthz`, and `POST /api/v1/plan` orchestration |
+| **API** | [api/routes.py](api/routes.py) | `/health`, `/healthz`, and `POST /api/v1/plan` domain-to-HTTP mapping |
 | **API** | [api/schemas.py](api/schemas.py) | Pydantic request/response contracts (`PlanRequest`, `PlanResponse`, `HealthResponse`) |
 | **API** | [api/middleware.py](api/middleware.py) | 16 KB raw-byte body cap, trusted-proxy sliding-window rate limiter, security headers |
-| **Core** | [core/config.py](core/config.py) | Single source of truth `Settings` (`app_version = "1.1.0"`, timeouts, limits, `SecretStr`) |
+| **Core** | [core/config.py](core/config.py) | Single source of truth `Settings` (`app_version = "1.2.0"`, timeouts, limits, `SecretStr`) |
 | **Core** | [core/security.py](core/security.py) | Input allow-lists (`sanitize_city`, `sanitize_note`), XML prompt delimiting, LLM output sanitizer |
 | **Core** | [core/logging.py](core/logging.py) | Structured JSON logging with automatic API-key redaction filter |
+| **Service** | [services/planner.py](services/planner.py) | End-to-end `build_plan` orchestration (geocode, AQI fetch, risk, impacts, advice) |
+| **Service** | [services/constants.py](services/constants.py) | Shared `StrEnum` vocabularies (`CommuteMode`, `CookingFuel`, `Language`, etc.) and frozen sets |
+| **Service** | [services/i18n.py](services/i18n.py) | Data-driven English & Hindi template dictionaries for deterministic fallback advice |
 | **Service** | [services/aqi_client.py](services/aqi_client.py) | Async Open-Meteo geocoding & air-quality HTTP client with retries and 15-min LRU+TTL cache |
 | **Service** | [services/risk_engine.py](services/risk_engine.py) | Deterministic US EPA AQI classifier, window scanner, and household rule engine |
 | **Service** | [services/impact_calc.py](services/impact_calc.py) | Documented health & emission impact calculator backed by cited constants |
-| **Service** | [services/advice_generator.py](services/advice_generator.py) | Cached `genai.Client`, structured JSON generation, and bilingual fallback |
+| **Service** | [services/advice_generator.py](services/advice_generator.py) | Cached `genai.Client`, structured JSON generation, and bilingual template builder |
 | **Service** | [services/models.py](services/models.py) | Shared domain models (`AirQualityData`, `RiskAssessment`, `ImpactEstimate`, `AdvicePlan`) |
-| **Frontend** | [static/index.html](static/index.html), [static/styles.css](static/styles.css), [static/app.js](static/app.js) | Semantic, accessible, zero-dependency web interface with English/Hindi i18n |
+| **Frontend** | [static/index.html](static/index.html), [static/styles.css](static/styles.css), [static/js/main.js](static/js/main.js) | Semantic, accessible ES-module interface split across `state.js`, `i18n.js`, `api.js`, `render.js`, and `main.js` |
 
 ### 4.3 Project Structure
 
@@ -162,11 +165,19 @@ flowchart LR
 │   ├── __init__.py
 │   ├── advice_generator.py
 │   ├── aqi_client.py
+│   ├── constants.py
+│   ├── i18n.py
 │   ├── impact_calc.py
 │   ├── models.py
+│   ├── planner.py
 │   └── risk_engine.py
 ├── static/
-│   ├── app.js
+│   ├── js/
+│   │   ├── api.js
+│   │   ├── i18n.js
+│   │   ├── main.js
+│   │   ├── render.js
+│   │   └── state.js
 │   ├── index.html
 │   └── styles.css
 ├── tests/
@@ -178,11 +189,14 @@ flowchart LR
 │   ├── test_api.py
 │   ├── test_aqi_client.py
 │   ├── test_impact_calc.py
+│   ├── test_planner.py
 │   ├── test_risk_engine.py
 │   └── test_security.py
 ├── .dockerignore
+├── .editorconfig
 ├── .env.example
 ├── .gitignore
+├── .pre-commit-config.yaml
 ├── CHANGES.md
 ├── Dockerfile
 ├── LICENSE
@@ -345,7 +359,7 @@ Full security policy and vulnerability disclosure instructions are documented in
 - **One Model Call Per Plan:** Generates the summary and all three advice sections in a single structured JSON API call.
 - **Async Non-Blocking I/O:** Uses `httpx.AsyncClient` with `8.0s` timeouts and exponential backoff retries (`http_max_retries=2`), plus `asyncio.wait_for` (`25.0s`) around Gemini calls.
 - **Response Compression:** `GZipMiddleware(minimum_size=500)` compresses JSON and static payloads.
-- **Tiny Zero-Dependency Frontend:** Total static assets are ~39.1 KB (`app.js`: 18.9 KB, `index.html`: 10.3 KB, `styles.css`: 10.0 KB) with zero framework bundles.
+- **Tiny Zero-Dependency Frontend:** Total static assets are ~42.1 KB (`index.html`: 10.0 KB, `styles.css`: 9.8 KB, and ES modules `static/js/*.js`: 22.3 KB combined) with zero framework bundles.
 - **Lean Cloud Run Footprint:** Runs on `512Mi` memory, `1` vCPU, and `--max-instances 3` using `python:3.12-slim`.
 
 ---
@@ -373,7 +387,8 @@ Audited against **WCAG 2.2 AA** with both manual keyboard verification and autom
 
 ```mermaid
 flowchart LR
-    Ruff["ruff check ."] --> Mypy["mypy strict"]
+    Fmt["ruff format --check ."] --> Ruff["ruff check ."]
+    Ruff --> Mypy["mypy strict"]
     Mypy --> Bandit["bandit SAST"]
     Bandit --> PipAudit["pip-audit CVEs"]
     PipAudit --> Pytest["pytest (95%+ cov)"]
@@ -388,18 +403,21 @@ flowchart LR
 | [tests/test_risk_engine.py](tests/test_risk_engine.py) | US EPA AQI boundaries, window selection, sensitive household escalation | `17 passed` |
 | [tests/test_security.py](tests/test_security.py) | Input sanitization, prompt-injection delimiters, LLM text cleaning, secret redaction | `14 passed` |
 | [tests/test_api.py](tests/test_api.py) | `/health`, `/healthz`, `/api/v1/plan`, CORS, security headers, 16 KB chunked body cap, trusted-proxy rate limiting | `9 passed` |
+| [tests/test_advice_generator.py](tests/test_advice_generator.py) | Gemini structured output parsing, `_get_client` caching, parametrized `en`/`hi` fallback parity | `6 passed` |
 | [tests/test_aqi_client.py](tests/test_aqi_client.py) | Open-Meteo geocoding, forecast parsing, 15-min cache hits, upstream error handling | `5 passed` |
-| [tests/test_advice_generator.py](tests/test_advice_generator.py) | Gemini structured output parsing, `_get_client` caching, fallback on error/missing key | `4 passed` |
 | [tests/test_impact_calc.py](tests/test_impact_calc.py) | Commute CO2e calculations, cooking PM2.5 factors, HEPA/N95 impact citations | `2 passed` |
-| [tests/frontend/app.test.mjs](tests/frontend/app.test.mjs) | Form validation, risk-level DOM rendering, Hindi toggle, API error state recovery | `3 passed` |
+| [tests/test_planner.py](tests/test_planner.py) | Orchestration service `build_plan` and `MissingLocationError` with mocked dependencies | `2 passed` |
+| [tests/frontend/app.test.mjs](tests/frontend/app.test.mjs) | ES-module form validation, risk-level DOM rendering, Hindi toggle, API error state recovery | `3 passed` |
 | [tests/frontend/a11y_check.mjs](tests/frontend/a11y_check.mjs) | Automated `axe-core` WCAG 2.2 AA audit (form + rendered results) | `46 checks, 0 violations` |
 
 **Full Suite Totals:**
-- `ruff check .` — **All checks passed**
-- `mypy api core services main.py tests` — **Success: no issues found in 22 source files**
-- `bandit -r api core services main.py -c pyproject.toml` — **No issues identified** (1,470 lines scanned)
+- `ruff format --check .` — **29 files already formatted**
+- `ruff check .` — **All checks passed** (`C90`, `PL`, `D` enabled; max-complexity 10)
+- `radon cc -s -n C api core services main.py` — **0 functions above Grade B** (max complexity <= 10)
+- `mypy api core services main.py tests` — **Success: no issues found in 26 source files**
+- `bandit -r api core services main.py -c pyproject.toml` — **No issues identified** (1,618 lines scanned)
 - `pip-audit -r requirements.txt` — **No known vulnerabilities found**
-- `pytest --cov=api --cov=core --cov=services --cov=main --cov-report=term-missing --cov-fail-under=95` — **51 passed, 96.19% coverage**
+- `pytest --cov=api --cov=core --cov=services --cov=main --cov-report=term-missing --cov-fail-under=95` — **55 passed, 97.13% coverage**
 - `node --test tests/frontend/app.test.mjs` — **3 passed, 0 failed**
 - `node tests/frontend/a11y_check.mjs` — **0 violations**
 
@@ -435,6 +453,7 @@ uvicorn main:app --host 127.0.0.1 --port 8080 --reload
 Open http://127.0.0.1:8080 in your browser. To run all local quality gates:
 
 ```bash
+ruff format --check .
 ruff check .
 mypy api core services main.py tests
 bandit -r api core services main.py -c pyproject.toml
@@ -442,6 +461,7 @@ pip-audit -r requirements.txt
 pytest --cov=api --cov=core --cov=services --cov=main --cov-report=term-missing --cov-fail-under=95
 node --test tests/frontend/app.test.mjs
 npm install --no-save axe-core jsdom && node tests/frontend/a11y_check.mjs
+radon cc -s -n C api core services main.py
 ```
 
 ---
@@ -479,7 +499,7 @@ gcloud run deploy smog-day-planner \
 
 ### Health Endpoints
 
-- `GET /health` — Returns service status and version (`{"status": "ok", "service": "smog-day-planner", "version": "1.1.0"}`).
+- `GET /health` — Returns service status and version (`{"status": "ok", "service": "smog-day-planner", "version": "1.2.0"}`).
 - `GET /healthz` — Kubernetes/container liveness alias returning the same `HealthResponse` schema (note: Google Cloud Run external front-end ingress reserves `/healthz` at the edge, so `/health` is recommended for external probes).
 
 ### `POST /api/v1/plan`
@@ -631,5 +651,5 @@ This project was engineered using **Google Antigravity** across staged developme
 
 ## 17. Changelog & License
 
-- See [CHANGES.md](CHANGES.md) for the full release history (`v1.0.0`, `v1.1.0`, `v1.1.1`).
+- See [CHANGES.md](CHANGES.md) for the full release history (`v1.0.0`, `v1.1.0`, `v1.1.1`, `v1.2.0`).
 - Licensed under the [MIT License](LICENSE).

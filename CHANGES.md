@@ -1,5 +1,16 @@
 # Changelog — Deployed Version Summary
 
+## v1.2.0 — Maintainability Refactor & Stricter Quality Gates (`main`)
+
+Refactor for maintainability: enums, data-driven i18n fallback, planner service, complexity at most 10, ES-module frontend, stricter ruff.
+
+- **Shared Vocabulary (`services/constants.py`)**: Introduced `StrEnum` types (`HouseholdMember`, `CommuteMode`, `CookingFuel`, `HomeType`, `Language`, `RiskLevel`, `AdviceSource`, `AdviceSection`) and frozen sets (`HIGH_EMISSION_COMMUTES`, `SOLID_FUELS`, `GAS_FUELS`, `HIGH_SMOG_RISK_LEVELS`, `DRAFTY_HOME_TYPES`) replacing raw string literals across services and schemas.
+- **Data-Driven Fallback (`services/i18n.py`, `services/advice_generator.py`)**: Replaced duplicated `_fallback_en`/`_fallback_hi` builders with `FALLBACK_TEMPLATES` keyed by `Language`, a single `build_fallback_advice` builder, and focused action helpers (`_choose_purifier_action`, `_choose_cooking_action`, `_choose_commute_action`).
+- **Orchestration Service (`services/planner.py`)**: Extracted `build_plan(request, client, settings)` out of `api/routes.py` so the HTTP layer focuses strictly on domain-to-HTTP error mapping.
+- **Reduced Complexity (Radon Grade A/B <= 10)**: Refactored `MaxBodySizeMiddleware.__call__` (`_content_length_exceeds`, `_buffer_limited_body`, `_limited_receive`) and `_build_hourly_points` (`_find_start_index`, `_slice_series`, `zip`-based loop). Verified zero functions above Grade B via `radon cc -s -n C api core services main.py`.
+- **ES-Module Frontend (`static/js/`)**: Split `static/app.js` cleanly into `state.js`, `i18n.js`, `api.js`, `render.js`, and `main.js` loaded via `<script type="module" src="/static/js/main.js"></script>` with JSDoc comments and unchanged ARIA/DOM markup.
+- **Hygiene & Stricter CI**: Enabled Ruff `C90` (`max-complexity = 10`), `PL`, and `D` (Google convention), added `ruff format --check .` to CI, added `.editorconfig` and `.pre-commit-config.yaml`, bumped version to `1.2.0`, and expanded test coverage to `55 passed` at `97.13%` coverage.
+
 ## v1.1.1 — Final Hackathon Polish & Documentation Overhaul (`main`)
 
 - **Single Source of Truth Versioning**: Consolidated version `1.1.0` across `core/config.py` (`Settings.app_version`), `main.py`, `api/routes.py` (`/health` and `/healthz` responses), and `pyproject.toml`.
