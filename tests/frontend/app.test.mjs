@@ -1,13 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { fetchPlan } from "../../static/js/api.js";
+import { getDom, resetDomCache } from "../../static/js/dom.js";
+import { t } from "../../static/js/i18n.js";
 import * as app from "../../static/js/main.js";
 import * as render from "../../static/js/render.js";
 import * as state from "../../static/js/state.js";
 
 function createMockElement(id = "", tagName = "div") {
   const attrs = new Map();
-  const el = {
+  return {
     id,
     tagName: tagName.toUpperCase(),
     textContent: "",
@@ -42,17 +45,23 @@ function createMockElement(id = "", tagName = "div") {
     },
     addEventListener() {},
   };
-  return el;
 }
 
 function setupMockDom() {
   const ids = [
     "lang-en",
     "lang-hi",
+    "planner-form",
     "city-input",
-    "routine-note",
-    "geo-status",
+    "geo-btn",
     "clear-geo-btn",
+    "geo-status",
+    "commute-select",
+    "cooking-select",
+    "home-select",
+    "purifier-select",
+    "routine-note",
+    "submit-btn",
     "status-banner",
     "results-section",
     "risk-banner",
@@ -61,22 +70,17 @@ function setupMockDom() {
     "risk-label-text",
     "aqi-value",
     "advice-summary",
+    "advice-source-badge",
     "metric-pm25",
     "metric-pm10",
     "metric-no2",
     "metric-best-window",
     "metric-worst-window",
-    "advice-source-badge",
     "hourly-chart",
     "day-plan-list",
     "indoor-list",
     "swaps-list",
     "impacts-list",
-    "commute-select",
-    "cooking-select",
-    "home-select",
-    "purifier-select",
-    "submit-btn",
   ];
   const registry = new Map(ids.map((id) => [id, createMockElement(id)]));
   registry.get("commute-select").value = "bus_metro";
@@ -88,10 +92,7 @@ function setupMockDom() {
   globalThis.document = {
     documentElement: { lang: "en" },
     getElementById(id) {
-      if (!registry.has(id)) {
-        registry.set(id, createMockElement(id));
-      }
-      return registry.get(id);
+      return registry.get(id) || null;
     },
     querySelectorAll(selector) {
       if (selector === "[data-i18n]") {
@@ -111,6 +112,7 @@ function setupMockDom() {
     addEventListener() {},
   };
 
+  resetDomCache();
   return registry;
 }
 
@@ -135,7 +137,11 @@ const samplePlan = {
     risk_label_hi: "बहुत अस्वस्थ",
     risk_icon: "skull",
     best_outdoor_window: { start_hour: 13, end_hour: 15, label: "13:00-15:00" },
-    worst_outdoor_window: { start_hour: 19, end_hour: 21, label: "19:00-21:00" },
+    worst_outdoor_window: {
+      start_hour: 19,
+      end_hour: 21,
+      label: "19:00-21:00",
+    },
   },
   impacts: [
     {
@@ -184,7 +190,6 @@ test("form validation blocks empty city without GPS and focuses city input", asy
   };
 
   state.resetState();
-
   await app.handleSubmit({ preventDefault() {} });
 
   const cityInput = dom.get("city-input");
@@ -204,7 +209,10 @@ test("renderPlan displays risk level, non-color badge, advice sections, and Hind
   render.renderPlan(samplePlan);
 
   assert.equal(dom.get("results-section").hidden, false);
-  assert.equal(dom.get("risk-banner").getAttribute("data-risk"), "very_unhealthy");
+  assert.equal(
+    dom.get("risk-banner").getAttribute("data-risk"),
+    "very_unhealthy",
+  );
   assert.equal(dom.get("risk-icon-badge").textContent, "VERY HIGH");
   assert.equal(dom.get("risk-label-text").textContent, "Very Unhealthy");
   assert.equal(dom.get("aqi-value").textContent, "215");
@@ -228,7 +236,6 @@ test("handleSubmit surfaces API error state cleanly and restores button", async 
   });
 
   state.resetState();
-
   await app.handleSubmit({ preventDefault() {} });
 
   assert.equal(dom.get("status-banner").hidden, false);
@@ -236,4 +243,85 @@ test("handleSubmit surfaces API error state cleanly and restores button", async 
   assert.equal(dom.get("status-banner").textContent, "City not found.");
   assert.equal(dom.get("submit-btn").disabled, false);
   assert.equal(dom.get("results-section").getAttribute("aria-busy"), null);
+});
+
+test("i18n t() falls back cleanly for missing keys and unknown languages", () => {
+  assert.equal(t("non_existent_key"), "non_existent_key");
+  assert.equal(t("appTitle", "fr"), "Smog-Day Planner");
+  assert.equal(t("appTitle", "hi"), "स्मॉग-डे प्लानर");
+});
+
+test("state.js setters, getters, and resetState behave deterministically", () => {
+  state.resetState();
+  assert.equal(state.getLang(), "en");
+  assert.equal(state.getActiveCoords(), null);
+  assert.equal(state.getLastPlanData(), null);
+
+  state.setLang("hi");
+  assert.equal(state.getLang(), "hi");
+  state.setLang("unknown");
+  assert.equal(state.getLang(), "en");
+
+  const coords = { latitude: 28.65, longitude: 77.23 };
+  state.setActiveCoords(coords);
+  assert.deepEqual(state.getActiveCoords(), coords);
+
+  state.setLastPlanData(samplePlan);
+  assert.equal(state.getLastPlanData(), samplePlan);
+
+  state.resetState();
+  assert.equal(state.getLang(), "en");
+  assert.equal(state.getActiveCoords(), null);
+  assert.equal(state.getLastPlanData(), null);
+});
+
+test("api.js fetchPlan handles success, non-2xx errors, and network failures", async () => {
+  const payload = {
+    city: "Delhi",
+    latitude: null,
+    longitude: null,
+    household: ["kids"],
+    commute_mode: "car",
+    cooking_fuel: "lpg",
+    home_type: "apartment_sealed",
+    has_air_purifier: false,
+    language: "en",
+    routine_note: "",
+  };
+
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => samplePlan,
+  });
+  const okResult = await fetchPlan(payload);
+  assert.equal(okResult.risk.aqi, 215);
+
+  globalThis.fetch = async () => ({
+    ok: false,
+    json: async () => ({ detail: "Rate limit exceeded." }),
+  });
+  await assert.rejects(() => fetchPlan(payload), /Rate limit exceeded\./);
+
+  globalThis.fetch = async () => {
+    throw new TypeError("Failed to fetch");
+  };
+  await assert.rejects(
+    () => fetchPlan(payload),
+    /Unable to reach server\. Please check your connection\./,
+  );
+});
+
+test("dom.js getDom() returns frozen object and throws on missing required element", () => {
+  setupMockDom();
+  const dom = getDom();
+  assert.equal(Object.isFrozen(dom), true);
+  assert.equal(getDom(), dom);
+
+  globalThis.document = {
+    getElementById(id) {
+      return id === "city-input" ? null : createMockElement(id);
+    },
+  };
+  resetDomCache();
+  assert.throws(() => getDom(), /Missing required DOM element: #city-input/);
 });

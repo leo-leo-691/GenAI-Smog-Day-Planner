@@ -26,4 +26,3 @@ Thumbs.db
 
 # Node / temporary test tools
 node_modules/
-package-lock.json

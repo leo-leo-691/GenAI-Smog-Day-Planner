@@ -1,7 +1,10 @@
+// @ts-check
+
 import { getLang } from "./state.js";
 
 /**
  * Bilingual UI string dictionary keyed by language ("en", "hi").
+ * @type {Record<string, Record<string, string>>}
  */
 export const I18N = {
   en: {
@@ -10,7 +13,8 @@ export const I18N = {
     appSubtitle:
       "Tailored daily routines, indoor air hacks, and low-emission swaps for severe smog.",
     formHeading: "Your Location & Household Profile",
-    formIntro: "Enter your city or use your current location to get a personalized smog-day plan.",
+    formIntro:
+      "Enter your city or use your current location to get a personalized smog-day plan.",
     cityLabel: "City or town",
     cityPlaceholder: "e.g., Delhi, Gurugram, Lucknow",
     cityHint: "Required unless using browser location below.",
@@ -46,7 +50,8 @@ export const I18N = {
     loadingMsg: "Fetching live air quality and building your plan...",
     missingLocationErr: "Please enter a city name or click 'Use my location'.",
     geoUnsupported: "Browser geolocation is not supported on this device.",
-    geoDenied: "Could not read location permission. Please enter your city instead.",
+    geoDenied:
+      "Could not read location permission. Please enter your city instead.",
     geoActive: "Using browser GPS coordinates:",
     usAqiLabel: "US AQI",
     bestWindowLabel: "Best window",
@@ -68,9 +73,11 @@ export const I18N = {
   hi: {
     skipLink: "मुख्य सामग्री पर जाएं",
     appTitle: "स्मॉग-डे प्लानर",
-    appSubtitle: "गंभीर स्मॉग के लिए दैनिक दिनचर्या, घर के अंदर हवा सुधारने के उपाय और कम-उत्सर्जन विकल्प।",
+    appSubtitle:
+      "गंभीर स्मॉग के लिए दैनिक दिनचर्या, घर के अंदर हवा सुधारने के उपाय और कम-उत्सर्जन विकल्प।",
     formHeading: "आपका स्थान और परिवार विवरण",
-    formIntro: "व्यक्तिगत स्मॉग-डे योजना पाने के लिए शहर का नाम लिखें या वर्तमान लोकेशन चुनें।",
+    formIntro:
+      "व्यक्तिगत स्मॉग-डे योजना पाने के लिए शहर का नाम लिखें या वर्तमान लोकेशन चुनें।",
     cityLabel: "शहर या कस्बा",
     cityPlaceholder: "जैसे: दिल्ली, गुरुग्राम, लखनऊ",
     cityHint: "यदि नीचे ब्राउज़र लोकेशन उपयोग नहीं कर रहे हैं तो आवश्यक है।",
@@ -112,7 +119,8 @@ export const I18N = {
     bestWindowLabel: "बेहतर समय",
     worstWindowLabel: "पीक स्मॉग",
     forecastHeading: "24 घंटे का वायु गुणवत्ता पूर्वानुमान",
-    forecastHint: "दिन का सबसे कम AQI समय 'बेहतर' और सबसे अधिक प्रदूषण समय 'पीक' के रूप में चिह्नित है।",
+    forecastHint:
+      "दिन का सबसे कम AQI समय 'बेहतर' और सबसे अधिक प्रदूषण समय 'पीक' के रूप में चिह्नित है।",
     dayPlanHeading: "1. दिन की योजना और सुरक्षित घंटे",
     indoorHeading: "2. घर के अंदर हवा सुधारने के उपाय",
     swapsHeading: "3. कम उत्सर्जन वाले विकल्प",

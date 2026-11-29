@@ -1,14 +1,22 @@
+// @ts-check
+
 /**
- * Shared client-side application state for language, GPS coordinates, and latest plan.
+ * @typedef {{ latitude: number, longitude: number }} Coords
+ * @typedef {import("./api.js").PlanResponse} PlanResponse
  */
 
+/** @type {"en" | "hi"} */
 let currentLang = "en";
+
+/** @type {Coords | null} */
 let activeCoords = null;
+
+/** @type {PlanResponse | null} */
 let lastPlanData = null;
 
 /**
  * Get the currently active UI language code ("en" or "hi").
- * @returns {string} Active language code.
+ * @returns {"en" | "hi"} Active language code.
  */
 export function getLang() {
   return currentLang;
@@ -24,7 +32,7 @@ export function setLang(lang) {
 
 /**
  * Get active browser geolocation coordinates, or null if cleared.
- * @returns {{ latitude: number, longitude: number } | null} Coordinates or null.
+ * @returns {Coords | null} Coordinates or null.
  */
 export function getActiveCoords() {
   return activeCoords;
@@ -32,7 +40,7 @@ export function getActiveCoords() {
 
 /**
  * Store or clear browser geolocation coordinates.
- * @param {{ latitude: number, longitude: number } | null} coords - Coordinates or null.
+ * @param {Coords | null} coords - Coordinates or null.
  */
 export function setActiveCoords(coords) {
   activeCoords = coords;
@@ -40,7 +48,7 @@ export function setActiveCoords(coords) {
 
 /**
  * Get the most recently rendered plan payload.
- * @returns {object | null} Last API response object or null.
+ * @returns {PlanResponse | null} Last API response object or null.
  */
 export function getLastPlanData() {
   return lastPlanData;
@@ -48,7 +56,7 @@ export function getLastPlanData() {
 
 /**
  * Store the latest plan payload for re-rendering on language change.
- * @param {object | null} data - API response object or null.
+ * @param {PlanResponse | null} data - API response object or null.
  */
 export function setLastPlanData(data) {
   lastPlanData = data;

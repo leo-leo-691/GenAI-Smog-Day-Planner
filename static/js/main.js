@@ -1,4 +1,7 @@
+// @ts-check
+
 import { fetchPlan } from "./api.js";
+import { getDom, resetDomCache } from "./dom.js";
 import { t } from "./i18n.js";
 import { renderPlan, setStatus } from "./render.js";
 import {
@@ -10,7 +13,11 @@ import {
   setLang,
 } from "./state.js";
 
-export { resetState };
+/**
+ * @typedef {import("./api.js").PlanPayload} PlanPayload
+ */
+
+export { resetDomCache, resetState };
 
 /**
  * Switch the active UI language and re-render localized strings and results.
@@ -19,10 +26,11 @@ export { resetState };
 export function applyLanguage(lang) {
   setLang(lang);
   const currentLang = getLang();
+  const dom = getDom();
   document.documentElement.lang = currentLang;
 
-  document.getElementById("lang-en").setAttribute("aria-pressed", String(currentLang === "en"));
-  document.getElementById("lang-hi").setAttribute("aria-pressed", String(currentLang === "hi"));
+  dom.langEn.setAttribute("aria-pressed", String(currentLang === "en"));
+  dom.langHi.setAttribute("aria-pressed", String(currentLang === "hi"));
 
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     const key = el.getAttribute("data-i18n");
@@ -31,19 +39,44 @@ export function applyLanguage(lang) {
     }
   });
 
-  document.getElementById("city-input").setAttribute("placeholder", t("cityPlaceholder"));
-  document.getElementById("routine-note").setAttribute("placeholder", t("notePlaceholder"));
+  dom.cityInput.setAttribute("placeholder", t("cityPlaceholder"));
+  dom.routineNote.setAttribute("placeholder", t("notePlaceholder"));
 
   const activeCoords = getActiveCoords();
   if (activeCoords) {
-    const geoStatus = document.getElementById("geo-status");
-    geoStatus.textContent = `${t("geoActive")} ${activeCoords.latitude.toFixed(3)}, ${activeCoords.longitude.toFixed(3)}`;
+    dom.geoStatus.textContent = `${t("geoActive")} ${activeCoords.latitude.toFixed(3)}, ${activeCoords.longitude.toFixed(3)}`;
   }
 
   const lastPlanData = getLastPlanData();
   if (lastPlanData) {
     renderPlan(lastPlanData);
   }
+}
+
+/**
+ * Collect form inputs into a PlanPayload request object.
+ * @param {string} city - Trimmed city string.
+ * @returns {PlanPayload} Serialized request payload.
+ */
+function buildPayload(city) {
+  const dom = getDom();
+  const activeCoords = getActiveCoords();
+  const household = Array.from(
+    document.querySelectorAll('input[name="household"]:checked'),
+  ).map((el) => /** @type {HTMLInputElement} */ (el).value);
+
+  return {
+    city: city || null,
+    latitude: activeCoords ? activeCoords.latitude : null,
+    longitude: activeCoords ? activeCoords.longitude : null,
+    household,
+    commute_mode: dom.commuteSelect.value,
+    cooking_fuel: dom.cookingSelect.value,
+    home_type: dom.homeSelect.value,
+    has_air_purifier: dom.purifierSelect.value === "true",
+    language: getLang(),
+    routine_note: dom.routineNote.value.trim(),
+  };
 }
 
 /**
@@ -55,50 +88,30 @@ export async function handleSubmit(event) {
   event.preventDefault();
   setStatus("");
 
-  const cityInput = document.getElementById("city-input");
-  const city = cityInput.value.trim();
-  const activeCoords = getActiveCoords();
-  if (!city && !activeCoords) {
-    cityInput.setAttribute("aria-invalid", "true");
+  const dom = getDom();
+  const city = dom.cityInput.value.trim();
+  if (!city && !getActiveCoords()) {
+    dom.cityInput.setAttribute("aria-invalid", "true");
     setStatus(t("missingLocationErr"), "error");
-    cityInput.focus();
+    dom.cityInput.focus();
     return;
   }
-  cityInput.removeAttribute("aria-invalid");
+  dom.cityInput.removeAttribute("aria-invalid");
 
-  const household = Array.from(
-    document.querySelectorAll('input[name="household"]:checked')
-  ).map((el) => el.value);
-
-  const payload = {
-    city: city || null,
-    latitude: activeCoords ? activeCoords.latitude : null,
-    longitude: activeCoords ? activeCoords.longitude : null,
-    household,
-    commute_mode: document.getElementById("commute-select").value,
-    cooking_fuel: document.getElementById("cooking-select").value,
-    home_type: document.getElementById("home-select").value,
-    has_air_purifier: document.getElementById("purifier-select").value === "true",
-    language: getLang(),
-    routine_note: document.getElementById("routine-note").value.trim(),
-  };
-
-  const submitBtn = document.getElementById("submit-btn");
-  const resultsSection = document.getElementById("results-section");
-  submitBtn.disabled = true;
-  resultsSection.setAttribute("aria-busy", "true");
+  dom.submitBtn.disabled = true;
+  dom.resultsSection.setAttribute("aria-busy", "true");
   setStatus(t("loadingMsg"), "info");
 
   try {
-    const body = await fetchPlan(payload);
+    const body = await fetchPlan(buildPayload(city));
     setStatus("");
     renderPlan(body);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Request failed.";
     setStatus(msg, "error");
   } finally {
-    submitBtn.disabled = false;
-    resultsSection.removeAttribute("aria-busy");
+    dom.submitBtn.disabled = false;
+    dom.resultsSection.removeAttribute("aria-busy");
   }
 }
 
@@ -110,6 +123,7 @@ export function handleGeoRequest() {
     setStatus(t("geoUnsupported"), "error");
     return;
   }
+  const dom = getDom();
   navigator.geolocation.getCurrentPosition(
     (position) => {
       const coords = {
@@ -117,16 +131,15 @@ export function handleGeoRequest() {
         longitude: position.coords.longitude,
       };
       setActiveCoords(coords);
-      const geoStatus = document.getElementById("geo-status");
-      geoStatus.textContent = `${t("geoActive")} ${coords.latitude.toFixed(3)}, ${coords.longitude.toFixed(3)}`;
-      geoStatus.hidden = false;
-      document.getElementById("clear-geo-btn").hidden = false;
+      dom.geoStatus.textContent = `${t("geoActive")} ${coords.latitude.toFixed(3)}, ${coords.longitude.toFixed(3)}`;
+      dom.geoStatus.hidden = false;
+      dom.clearGeoBtn.hidden = false;
       setStatus("");
     },
     () => {
       setStatus(t("geoDenied"), "error");
     },
-    { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 },
   );
 }
 
@@ -134,25 +147,26 @@ export function handleGeoRequest() {
  * Clear stored browser geolocation coordinates and reset GPS status UI.
  */
 export function clearGeo() {
+  const dom = getDom();
   setActiveCoords(null);
-  const geoStatus = document.getElementById("geo-status");
-  geoStatus.hidden = true;
-  geoStatus.textContent = "";
-  document.getElementById("clear-geo-btn").hidden = true;
+  dom.geoStatus.hidden = true;
+  dom.geoStatus.textContent = "";
+  dom.clearGeoBtn.hidden = true;
 }
 
 /**
  * Attach DOM event listeners on page load.
  */
 export function initApp() {
-  document.getElementById("lang-en").addEventListener("click", () => applyLanguage("en"));
-  document.getElementById("lang-hi").addEventListener("click", () => applyLanguage("hi"));
-  document.getElementById("geo-btn").addEventListener("click", handleGeoRequest);
-  document.getElementById("clear-geo-btn").addEventListener("click", clearGeo);
-  document.getElementById("city-input").addEventListener("input", (event) => {
-    event.currentTarget.removeAttribute("aria-invalid");
+  const dom = getDom();
+  dom.langEn.addEventListener("click", () => applyLanguage("en"));
+  dom.langHi.addEventListener("click", () => applyLanguage("hi"));
+  dom.geoBtn.addEventListener("click", handleGeoRequest);
+  dom.clearGeoBtn.addEventListener("click", clearGeo);
+  dom.cityInput.addEventListener("input", () => {
+    dom.cityInput.removeAttribute("aria-invalid");
   });
-  document.getElementById("planner-form").addEventListener("submit", handleSubmit);
+  dom.plannerForm.addEventListener("submit", handleSubmit);
 }
 
 if (typeof document !== "undefined") {

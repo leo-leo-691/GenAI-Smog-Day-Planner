@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
+import * as domMod from "../../static/js/dom.js";
 import * as render from "../../static/js/render.js";
 import * as state from "../../static/js/state.js";
 
@@ -28,19 +29,23 @@ dom.window.eval(axe.source);
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 
+domMod.resetDomCache();
 state.resetState();
 
 async function runAxeAudit(label) {
-  const results = await dom.window.axe.run(dom.window.document.documentElement, {
-    runOnly: {
-      type: "tag",
-      values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+  const results = await dom.window.axe.run(
+    dom.window.document.documentElement,
+    {
+      runOnly: {
+        type: "tag",
+        values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+      },
+      rules: {
+        // jsdom does not compute layout/CSS color painting; contrast is verified in CSS palette.
+        "color-contrast": { enabled: false },
+      },
     },
-    rules: {
-      // jsdom does not compute layout/CSS color painting; contrast is verified in CSS palette.
-      "color-contrast": { enabled: false },
-    },
-  });
+  );
 
   if (results.violations.length > 0) {
     const details = results.violations
@@ -48,7 +53,9 @@ async function runAxeAudit(label) {
       .join("\n");
     assert.fail(`axe-core found WCAG violations in ${label}:\n${details}`);
   }
-  console.log(`axe-core passed (${label}): ${results.passes.length} checks passed, 0 violations.`);
+  console.log(
+    `axe-core passed (${label}): ${results.passes.length} checks passed, 0 violations.`,
+  );
 }
 
 await runAxeAudit("initial form state");

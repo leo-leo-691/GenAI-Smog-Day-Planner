@@ -1,239 +1,361 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Smog-Day Planner — Urban Air Quality Assistant</title>
-  <link rel="stylesheet" href="/static/styles.css">
-  <script type="module" src="/static/js/main.js"></script>
-</head>
-<body>
-  <a href="#main-content" class="skip-link" data-i18n="skipLink">Skip to main content</a>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Smog-Day Planner — Urban Air Quality Assistant</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+    <script type="module" src="/static/js/main.js"></script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link" data-i18n="skipLink"
+      >Skip to main content</a
+    >
 
-  <header class="site-header">
-    <div class="container header-inner">
-      <div class="brand">
-        <span class="brand-badge" aria-hidden="true">AQI</span>
-        <div>
-          <h1 class="site-title" data-i18n="appTitle">Smog-Day Planner</h1>
-          <p class="site-subtitle" data-i18n="appSubtitle">
-            Tailored daily routines, indoor air hacks, and low-emission swaps for severe smog.
-          </p>
-        </div>
-      </div>
-
-      <nav class="lang-nav" aria-label="Language switcher">
-        <button type="button" id="lang-en" class="lang-btn" data-lang="en" aria-pressed="true">
-          English
-        </button>
-        <button type="button" id="lang-hi" class="lang-btn" data-lang="hi" aria-pressed="false">
-          हिन्दी
-        </button>
-      </nav>
-    </div>
-  </header>
-
-  <main id="main-content" class="container main-layout" tabindex="-1">
-    <section class="card form-card" aria-labelledby="planner-heading">
-      <h2 id="planner-heading" data-i18n="formHeading">Your Location &amp; Household Profile</h2>
-      <p class="helper-text" data-i18n="formIntro">
-        Enter your city or use your current location to get a personalized smog-day plan.
-      </p>
-
-      <form id="planner-form" novalidate>
-        <div class="location-row">
-          <div class="field-group grow">
-            <label for="city-input" data-i18n="cityLabel">City or town</label>
-            <input
-              id="city-input"
-              name="city"
-              type="text"
-              maxlength="80"
-              autocomplete="address-level2"
-              placeholder="e.g., Delhi, Gurugram, Lucknow"
-              aria-describedby="city-hint"
-            >
-            <span id="city-hint" class="field-hint" data-i18n="cityHint">
-              Required unless using browser location below.
-            </span>
-          </div>
-
-          <div class="geo-actions">
-            <button type="button" id="geo-btn" class="btn btn-secondary" data-i18n="useLocationBtn">
-              Use my location
-            </button>
-            <button type="button" id="clear-geo-btn" class="btn btn-ghost" hidden data-i18n="clearGeoBtn">
-              Clear GPS
-            </button>
-          </div>
-        </div>
-
-        <p id="geo-status" class="geo-status" aria-live="polite" hidden></p>
-
-        <fieldset class="fieldset">
-          <legend data-i18n="householdLegend">Household members needing extra care</legend>
-          <div class="checkbox-grid">
-            <label class="check-card" for="hh-kids">
-              <input id="hh-kids" type="checkbox" name="household" value="kids">
-              <span data-i18n="hhKids">Children / school-goers</span>
-            </label>
-            <label class="check-card" for="hh-elderly">
-              <input id="hh-elderly" type="checkbox" name="household" value="elderly">
-              <span data-i18n="hhElderly">Older adults (60+)</span>
-            </label>
-            <label class="check-card" for="hh-asthma">
-              <input id="hh-asthma" type="checkbox" name="household" value="asthma">
-              <span data-i18n="hhAsthma">Asthma or respiratory condition</span>
-            </label>
-          </div>
-        </fieldset>
-
-        <div class="form-grid">
-          <div class="field-group">
-            <label for="commute-select" data-i18n="commuteLabel">Primary commute mode</label>
-            <select id="commute-select" name="commute_mode">
-              <option value="bus_metro" data-i18n="optBusMetro">Bus or Metro</option>
-              <option value="car" data-i18n="optCar">Personal Car</option>
-              <option value="two_wheeler" data-i18n="optTwoWheeler">Two-wheeler / Scooter</option>
-              <option value="walk_cycle" data-i18n="optWalkCycle">Walk or Cycle</option>
-              <option value="wfh" data-i18n="optWfh">Work / Study from Home</option>
-            </select>
-          </div>
-
-          <div class="field-group">
-            <label for="cooking-select" data-i18n="cookingLabel">Primary cooking fuel</label>
-            <select id="cooking-select" name="cooking_fuel">
-              <option value="lpg" data-i18n="optLpg">LPG Cylinder</option>
-              <option value="png" data-i18n="optPng">Piped Natural Gas (PNG)</option>
-              <option value="electric_induction" data-i18n="optInduction">Electric / Induction</option>
-              <option value="biomass_wood" data-i18n="optBiomass">Wood / Crop Residue / Coal</option>
-              <option value="kerosene" data-i18n="optKerosene">Kerosene</option>
-            </select>
-          </div>
-
-          <div class="field-group">
-            <label for="home-select" data-i18n="homeLabel">Home type</label>
-            <select id="home-select" name="home_type">
-              <option value="apartment_sealed" data-i18n="optAptSealed">Apartment (well-sealed windows)</option>
-              <option value="older_drafty" data-i18n="optDrafty">Older home (drafty windows/doors)</option>
-              <option value="independent_house" data-i18n="optIndependent">Independent house</option>
-              <option value="ground_floor_roadside" data-i18n="optRoadside">Ground floor near busy road</option>
-            </select>
-          </div>
-
-          <div class="field-group">
-            <label for="purifier-select" data-i18n="purifierLabel">HEPA air purifier at home?</label>
-            <select id="purifier-select" name="has_air_purifier">
-              <option value="false" data-i18n="optNo">No</option>
-              <option value="true" data-i18n="optYes">Yes</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="field-group">
-          <label for="routine-note" data-i18n="noteLabel">Optional daily note (max 140 chars)</label>
-          <input
-            id="routine-note"
-            name="routine_note"
-            type="text"
-            maxlength="140"
-            placeholder="e.g., Morning school drop at 8am, evening grocery walk"
-          >
-        </div>
-
-        <div class="submit-row">
-          <button type="submit" id="submit-btn" class="btn btn-primary" data-i18n="submitBtn">
-            Get Smog-Day Plan
-          </button>
-        </div>
-      </form>
-    </section>
-
-    <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden></div>
-
-    <section id="results-section" class="results-section" aria-labelledby="results-heading" aria-live="polite" hidden>
-      <div id="risk-banner" class="card risk-banner">
-        <div class="risk-top">
+    <header class="site-header">
+      <div class="container header-inner">
+        <div class="brand">
+          <span class="brand-badge" aria-hidden="true">AQI</span>
           <div>
-            <p class="eyebrow" id="location-heading"></p>
-            <h2 id="results-heading" class="risk-title">
-              <span id="risk-icon-badge" class="risk-icon-badge" aria-hidden="true"></span>
-              <span id="risk-label-text"></span>
-            </h2>
-          </div>
-          <div class="aqi-score-box">
-            <span class="aqi-score-label" data-i18n="usAqiLabel">US AQI</span>
-            <strong id="aqi-value" class="aqi-score-num"></strong>
+            <h1 class="site-title" data-i18n="appTitle">Smog-Day Planner</h1>
+            <p class="site-subtitle" data-i18n="appSubtitle">
+              Tailored daily routines, indoor air hacks, and low-emission swaps
+              for severe smog.
+            </p>
           </div>
         </div>
 
-        <p id="advice-summary" class="advice-summary"></p>
-
-        <dl class="metrics-strip">
-          <div class="metric-pill">
-            <dt>PM2.5</dt>
-            <dd id="metric-pm25"></dd>
-          </div>
-          <div class="metric-pill">
-            <dt>PM10</dt>
-            <dd id="metric-pm10"></dd>
-          </div>
-          <div class="metric-pill">
-            <dt>NO2</dt>
-            <dd id="metric-no2"></dd>
-          </div>
-          <div class="metric-pill">
-            <dt data-i18n="bestWindowLabel">Best window</dt>
-            <dd id="metric-best-window"></dd>
-          </div>
-          <div class="metric-pill">
-            <dt data-i18n="worstWindowLabel">Peak smog</dt>
-            <dd id="metric-worst-window"></dd>
-          </div>
-        </dl>
+        <nav class="lang-nav" aria-label="Language switcher">
+          <button
+            type="button"
+            id="lang-en"
+            class="lang-btn"
+            data-lang="en"
+            aria-pressed="true"
+          >
+            English
+          </button>
+          <button
+            type="button"
+            id="lang-hi"
+            class="lang-btn"
+            data-lang="hi"
+            aria-pressed="false"
+          >
+            हिन्दी
+          </button>
+        </nav>
       </div>
+    </header>
 
-      <section class="card" aria-labelledby="forecast-heading">
-        <div class="section-header-row">
-          <h3 id="forecast-heading" data-i18n="forecastHeading">24-Hour Air Quality Forecast</h3>
-          <span id="advice-source-badge" class="source-badge"></span>
-        </div>
-        <p class="helper-text" data-i18n="forecastHint">
-          Lowest-AQI daytime window is marked Best; peak pollution hours are marked Peak.
+    <main id="main-content" class="container main-layout" tabindex="-1">
+      <section class="card form-card" aria-labelledby="planner-heading">
+        <h2 id="planner-heading" data-i18n="formHeading">
+          Your Location &amp; Household Profile
+        </h2>
+        <p class="helper-text" data-i18n="formIntro">
+          Enter your city or use your current location to get a personalized
+          smog-day plan.
         </p>
-        <ol id="hourly-chart" class="hourly-chart" aria-labelledby="forecast-heading"></ol>
+
+        <form id="planner-form" novalidate>
+          <div class="location-row">
+            <div class="field-group grow">
+              <label for="city-input" data-i18n="cityLabel">City or town</label>
+              <input
+                id="city-input"
+                name="city"
+                type="text"
+                maxlength="80"
+                autocomplete="address-level2"
+                placeholder="e.g., Delhi, Gurugram, Lucknow"
+                aria-describedby="city-hint"
+              />
+              <span id="city-hint" class="field-hint" data-i18n="cityHint">
+                Required unless using browser location below.
+              </span>
+            </div>
+
+            <div class="geo-actions">
+              <button
+                type="button"
+                id="geo-btn"
+                class="btn btn-secondary"
+                data-i18n="useLocationBtn"
+              >
+                Use my location
+              </button>
+              <button
+                type="button"
+                id="clear-geo-btn"
+                class="btn btn-ghost"
+                hidden
+                data-i18n="clearGeoBtn"
+              >
+                Clear GPS
+              </button>
+            </div>
+          </div>
+
+          <p id="geo-status" class="geo-status" aria-live="polite" hidden></p>
+
+          <fieldset class="fieldset">
+            <legend data-i18n="householdLegend">
+              Household members needing extra care
+            </legend>
+            <div class="checkbox-grid">
+              <label class="check-card" for="hh-kids">
+                <input
+                  id="hh-kids"
+                  type="checkbox"
+                  name="household"
+                  value="kids"
+                />
+                <span data-i18n="hhKids">Children / school-goers</span>
+              </label>
+              <label class="check-card" for="hh-elderly">
+                <input
+                  id="hh-elderly"
+                  type="checkbox"
+                  name="household"
+                  value="elderly"
+                />
+                <span data-i18n="hhElderly">Older adults (60+)</span>
+              </label>
+              <label class="check-card" for="hh-asthma">
+                <input
+                  id="hh-asthma"
+                  type="checkbox"
+                  name="household"
+                  value="asthma"
+                />
+                <span data-i18n="hhAsthma"
+                  >Asthma or respiratory condition</span
+                >
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="form-grid">
+            <div class="field-group">
+              <label for="commute-select" data-i18n="commuteLabel"
+                >Primary commute mode</label
+              >
+              <select id="commute-select" name="commute_mode">
+                <option value="bus_metro" data-i18n="optBusMetro">
+                  Bus or Metro
+                </option>
+                <option value="car" data-i18n="optCar">Personal Car</option>
+                <option value="two_wheeler" data-i18n="optTwoWheeler">
+                  Two-wheeler / Scooter
+                </option>
+                <option value="walk_cycle" data-i18n="optWalkCycle">
+                  Walk or Cycle
+                </option>
+                <option value="wfh" data-i18n="optWfh">
+                  Work / Study from Home
+                </option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label for="cooking-select" data-i18n="cookingLabel"
+                >Primary cooking fuel</label
+              >
+              <select id="cooking-select" name="cooking_fuel">
+                <option value="lpg" data-i18n="optLpg">LPG Cylinder</option>
+                <option value="png" data-i18n="optPng">
+                  Piped Natural Gas (PNG)
+                </option>
+                <option value="electric_induction" data-i18n="optInduction">
+                  Electric / Induction
+                </option>
+                <option value="biomass_wood" data-i18n="optBiomass">
+                  Wood / Crop Residue / Coal
+                </option>
+                <option value="kerosene" data-i18n="optKerosene">
+                  Kerosene
+                </option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label for="home-select" data-i18n="homeLabel">Home type</label>
+              <select id="home-select" name="home_type">
+                <option value="apartment_sealed" data-i18n="optAptSealed">
+                  Apartment (well-sealed windows)
+                </option>
+                <option value="older_drafty" data-i18n="optDrafty">
+                  Older home (drafty windows/doors)
+                </option>
+                <option value="independent_house" data-i18n="optIndependent">
+                  Independent house
+                </option>
+                <option value="ground_floor_roadside" data-i18n="optRoadside">
+                  Ground floor near busy road
+                </option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label for="purifier-select" data-i18n="purifierLabel"
+                >HEPA air purifier at home?</label
+              >
+              <select id="purifier-select" name="has_air_purifier">
+                <option value="false" data-i18n="optNo">No</option>
+                <option value="true" data-i18n="optYes">Yes</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="routine-note" data-i18n="noteLabel"
+              >Optional daily note (max 140 chars)</label
+            >
+            <input
+              id="routine-note"
+              name="routine_note"
+              type="text"
+              maxlength="140"
+              placeholder="e.g., Morning school drop at 8am, evening grocery walk"
+            />
+          </div>
+
+          <div class="submit-row">
+            <button
+              type="submit"
+              id="submit-btn"
+              class="btn btn-primary"
+              data-i18n="submitBtn"
+            >
+              Get Smog-Day Plan
+            </button>
+          </div>
+        </form>
       </section>
 
-      <div class="advice-columns">
-        <section class="card advice-section" aria-labelledby="day-plan-heading">
-          <h3 id="day-plan-heading" data-i18n="dayPlanHeading">1. Day Plan &amp; Safe Hours</h3>
-          <div id="day-plan-list" class="advice-list"></div>
+      <div
+        id="status-banner"
+        class="status-banner"
+        role="status"
+        aria-live="polite"
+        hidden
+      ></div>
+
+      <section
+        id="results-section"
+        class="results-section"
+        aria-labelledby="results-heading"
+        aria-live="polite"
+        hidden
+      >
+        <div id="risk-banner" class="card risk-banner">
+          <div class="risk-top">
+            <div>
+              <p class="eyebrow" id="location-heading"></p>
+              <h2 id="results-heading" class="risk-title">
+                <span
+                  id="risk-icon-badge"
+                  class="risk-icon-badge"
+                  aria-hidden="true"
+                ></span>
+                <span id="risk-label-text"></span>
+              </h2>
+            </div>
+            <div class="aqi-score-box">
+              <span class="aqi-score-label" data-i18n="usAqiLabel">US AQI</span>
+              <strong id="aqi-value" class="aqi-score-num"></strong>
+            </div>
+          </div>
+
+          <p id="advice-summary" class="advice-summary"></p>
+
+          <dl class="metrics-strip">
+            <div class="metric-pill">
+              <dt>PM2.5</dt>
+              <dd id="metric-pm25"></dd>
+            </div>
+            <div class="metric-pill">
+              <dt>PM10</dt>
+              <dd id="metric-pm10"></dd>
+            </div>
+            <div class="metric-pill">
+              <dt>NO2</dt>
+              <dd id="metric-no2"></dd>
+            </div>
+            <div class="metric-pill">
+              <dt data-i18n="bestWindowLabel">Best window</dt>
+              <dd id="metric-best-window"></dd>
+            </div>
+            <div class="metric-pill">
+              <dt data-i18n="worstWindowLabel">Peak smog</dt>
+              <dd id="metric-worst-window"></dd>
+            </div>
+          </dl>
+        </div>
+
+        <section class="card" aria-labelledby="forecast-heading">
+          <div class="section-header-row">
+            <h3 id="forecast-heading" data-i18n="forecastHeading">
+              24-Hour Air Quality Forecast
+            </h3>
+            <span id="advice-source-badge" class="source-badge"></span>
+          </div>
+          <p class="helper-text" data-i18n="forecastHint">
+            Lowest-AQI daytime window is marked Best; peak pollution hours are
+            marked Peak.
+          </p>
+          <ol
+            id="hourly-chart"
+            class="hourly-chart"
+            aria-labelledby="forecast-heading"
+          ></ol>
         </section>
 
-        <section class="card advice-section" aria-labelledby="indoor-heading">
-          <h3 id="indoor-heading" data-i18n="indoorHeading">2. Indoor Air Quality Hacks</h3>
-          <div id="indoor-list" class="advice-list"></div>
-        </section>
+        <div class="advice-columns">
+          <section
+            class="card advice-section"
+            aria-labelledby="day-plan-heading"
+          >
+            <h3 id="day-plan-heading" data-i18n="dayPlanHeading">
+              1. Day Plan &amp; Safe Hours
+            </h3>
+            <div id="day-plan-list" class="advice-list"></div>
+          </section>
 
-        <section class="card advice-section" aria-labelledby="swaps-heading">
-          <h3 id="swaps-heading" data-i18n="swapsHeading">3. Low-Emission Swaps</h3>
-          <div id="swaps-list" class="advice-list"></div>
+          <section class="card advice-section" aria-labelledby="indoor-heading">
+            <h3 id="indoor-heading" data-i18n="indoorHeading">
+              2. Indoor Air Quality Hacks
+            </h3>
+            <div id="indoor-list" class="advice-list"></div>
+          </section>
+
+          <section class="card advice-section" aria-labelledby="swaps-heading">
+            <h3 id="swaps-heading" data-i18n="swapsHeading">
+              3. Low-Emission Swaps
+            </h3>
+            <div id="swaps-list" class="advice-list"></div>
+          </section>
+        </div>
+
+        <section class="card" aria-labelledby="impacts-heading">
+          <h3 id="impacts-heading" data-i18n="impactsHeading">
+            Documented Impact Constants &amp; Sources
+          </h3>
+          <ul id="impacts-list" class="impacts-list"></ul>
         </section>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <p data-i18n="footerNote">
+          Live &amp; forecast AQI from Open-Meteo (no key required). Impact
+          constants cite US EPA, WHO 2021, NIOSH, UK DEFRA/DESNZ, and CCAC.
+          Informational guidance only — seek medical care for breathing
+          emergencies.
+        </p>
       </div>
-
-      <section class="card" aria-labelledby="impacts-heading">
-        <h3 id="impacts-heading" data-i18n="impactsHeading">Documented Impact Constants &amp; Sources</h3>
-        <ul id="impacts-list" class="impacts-list"></ul>
-      </section>
-    </section>
-  </main>
-
-  <footer class="site-footer">
-    <div class="container">
-      <p data-i18n="footerNote">
-        Live &amp; forecast AQI from Open-Meteo (no key required). Impact constants cite US EPA, WHO 2021, NIOSH, UK DEFRA/DESNZ, and CCAC. Informational guidance only — seek medical care for breathing emergencies.
-      </p>
-    </div>
-  </footer>
-</body>
+    </footer>
+  </body>
 </html>
